@@ -27,7 +27,7 @@ the automated tests use frames captured from a real Newton and a scripted Newton
 | Device model/ROM/RAM (Device Information) | works (verified against the Newton's Gestalt screen) |
 | Full backup: every soup, including Packages and System, with a report (`backup-report.json`) | verified on hardware: 30 internal and 50 card soups; the Newton can run out of memory partway (Continue backup not verified on hardware); card only if enabled in Settings; no restore |
 | Package install (**writes**) | CLI `install` verified with a small package and system patch 712000; app button **Install package…** (needs a complete full backup from the last 7 days) verified on hardware (Blunt, confirmed by reading the Packages soup) |
-| **New note…** (**writes**): add a plain-text note | built, tested against a scripted Newton only, **not yet run on hardware** |
+| **New note…** (**writes**): add a plain-text note | verified on hardware: the note is there on a later read (editing on the Newton and restart not yet confirmed) |
 | Editing or deleting entries, restore, set date/time | **not implemented** |
 
 Every entry is first saved byte-for-byte as `.nsof` under
