@@ -2,7 +2,7 @@
 
 ## 2026-12-07
 
-- **Import vCard…** on the Contacts screen (writes): adds one chosen contact to the internal Names soup. The NSOF encoder now keeps a binary object's class (needed for phone types). Not yet run on hardware.
+- **Import vCard…** on the Contacts screen (writes): adds one chosen contact to the internal Names soup. The NSOF encoder now keeps a binary object's class (needed for phone types). Verified on hardware: the owner saw the contact on the Newton.
 - **New note…** moved to the Notes screen and **Install package…** to the Storage screen.
 - **New note…** (writes to the Newton): adds one plain-text note to the internal Notes soup (`ssou`, `adde` → `adid`). Needs the same recent full backup as install. Never changes or deletes entries. Verified on hardware: the owner found the note on a later read.
 - Install check tightened: a backup's age counts from when it was started, and one with a skipped store does not qualify. Continue backup sets old partial files aside when a soup turns out empty.
