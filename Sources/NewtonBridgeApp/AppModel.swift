@@ -1,6 +1,7 @@
 import Foundation
 import SwiftUI
 import AppKit
+import UniformTypeIdentifiers
 import NewtonCore
 
 @MainActor
@@ -195,9 +196,28 @@ final class AppModel: ObservableObject {
     /// Adds one new note on the Newton. The sheet that calls this is the confirmation.
     func addNote(_ text: String) {
         guard !state.isBusy else { return }
-        guard let writer = NoteWriter(text: text) else { errorMessage = "The note is empty or longer than \(NoteWriter.maxCharacters) characters."; return }
+        guard let writer = EntryWriter(text: text) else { errorMessage = "The note is empty or longer than \(EntryWriter.maxCharacters) characters."; return }
         guard let serials = serialsAllowedToWrite() else { return }
-        write(.addNote(writer), allowed: serials, success: "The note was added. Look in Notes on the Newton.")
+        write(.addEntry(writer), allowed: serials, success: "The note was added. Look in Notes on the Newton.")
+    }
+
+    /// Contacts read from a chosen vCard file, waiting for the user to pick one.
+    @Published var importCandidates: [VCardContact] = []
+
+    func chooseVCard() {
+        let panel = NSOpenPanel(); panel.prompt = "Choose vCard"; panel.allowedContentTypes = [.vCard]
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        guard let data = try? Data(contentsOf: url), data.count < 5_000_000,
+              let text = String(data: data, encoding: .utf8) ?? String(data: data, encoding: .isoLatin1) else { errorMessage = "Cannot read \(url.lastPathComponent)."; return }
+        let found = VCardContact.parse(text)
+        if found.isEmpty { errorMessage = "No contacts with a person's name in \(url.lastPathComponent)." }
+        importCandidates = found
+    }
+
+    /// Adds one contact. The sheet that calls this is the confirmation.
+    func addContact(_ c: VCardContact) {
+        guard !state.isBusy, let serials = serialsAllowedToWrite() else { return }
+        write(.addEntry(EntryWriter(contact: c)), allowed: serials, success: "\(c.displayName) was added. Look in Names on the Newton.")
     }
 
     /// Asks for a package, checks it, asks to confirm, then writes it to the Newton.

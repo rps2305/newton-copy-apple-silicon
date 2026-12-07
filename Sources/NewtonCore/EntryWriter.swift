@@ -1,14 +1,15 @@
 import Foundation
 
-/// WRITES to the Newton: adds ONE new plain-text note to the internal store's `Notes` soup. It never changes or deletes entries.
+/// WRITES to the Newton: adds ONE new entry (a plain-text note or a contact) to a soup of the internal store. It never changes or deletes entries.
 /// Command codes (`adde` → `adid`) as defined in Newton Research's DockProtocol.h; the code here is written independently.
 /// The note frame follows typed notes read back from a real Newton (class/viewStationery `paperroll`, one `para`).
-public final class NoteWriter {
+public final class EntryWriter {
     public enum Event: Equatable { case sending, added(id: Int), failed(String) }
     private enum Phase { case idle, stores, store, soup, adding, done }
     public static let maxCharacters = 4000
 
     private let entry: NSOFValue
+    private let soup: String
     private var phase: Phase = .idle
 
     /// `now` is stored as local wall-clock minutes since 1904, as the Newton does.
@@ -16,6 +17,27 @@ public final class NoteWriter {
         guard let clean = Self.clean(text) else { return nil }
         let minutes = (Int(now.timeIntervalSince1970) + timeZone.secondsFromGMT(for: now) + 2_082_844_800) / 60
         entry = Self.entry(text: clean, minutes: minutes)
+        soup = "Notes"
+    }
+
+    public init(contact: VCardContact) { entry = Self.contactEntry(contact); soup = "Names" }
+
+    static func contactEntry(_ c: VCardContact) -> NSOFValue {
+        func clean(_ s: String) -> String { String(s.replacingOccurrences(of: "\n", with: " ").prefix(200)) }
+        func text(_ s: String) -> NSOFValue { s.isEmpty ? .null : .string(clean(s)) }
+        /// A string object of a special class (UTF-16BE, NUL-terminated), as the Newton stores phone numbers.
+        func tagged(_ s: String, _ cls: String) -> NSOFValue {
+            .binary(Data((Array(clean(s).utf16) + [0]).flatMap { [UInt8($0 >> 8), UInt8($0 & 0xff)] }), classSymbol: cls)
+        }
+        return .frame([
+            ("class", .symbol("person")), ("cardType", .int(1)), ("version", .int(2)),
+            ("name", .frame([("class", .symbol("person")), ("first", text(c.first)), ("last", text(c.last))])),
+            ("sorton", tagged(c.last.isEmpty ? c.first : c.last, "name")),
+            ("company", text(c.company)), ("title", text(c.title)),
+            ("address", text(c.street)), ("city", text(c.city)), ("region", text(c.region)),
+            ("postal_code", text(c.postalCode)), ("country", text(c.country)),
+            ("phones", .array(c.phones.prefix(8).map { tagged($0.number, $0.kind) }, classSymbol: nil)),
+            ("email", c.email.isEmpty ? .null : tagged(c.email, "string.email"))])
     }
 
     /// Newton line ends are CR; other control characters are dropped. nil if nothing is left or the text is too long.
@@ -63,19 +85,19 @@ public final class NoteWriter {
             guard p.payload.count >= 4, code(p) == 0 else { return stop("Could not select the internal store (error \(code(p))). Nothing was added.") }
             phase = .soup
             var name = Data()
-            for u in "Notes".utf16 { name.append(UInt8(u >> 8)); name.append(UInt8(u & 0xff)) }
+            for u in soup.utf16 { name.append(UInt8(u >> 8)); name.append(UInt8(u & 0xff)) }
             name.append(contentsOf: [0, 0])
             return ([DockPacket(command: .setCurrentSoup, payload: name)], [])
         case (.soup, .result):
-            guard p.payload.count >= 4, code(p) == 0 else { return stop("Could not open Notes (error \(code(p))). Nothing was added.") }
+            guard p.payload.count >= 4, code(p) == 0 else { return stop("Could not open \(soup) (error \(code(p))). Nothing was added.") }
             phase = .adding
             return ([DockPacket(command: .addEntry, payload: NSOFEncoder.encode(entry))], [.sending])
         case (.adding, .addedID):
-            guard p.payload.count >= 4 else { return stop("Unreadable answer: check Notes on the Newton.") }
+            guard p.payload.count >= 4 else { return stop("Unreadable answer: check \(soup) on the Newton.") }
             phase = .done
             return ([DockPacket(command: .operationDone)], [.added(id: Int(code(p)))])
         case (.adding, .result):
-            return stop("The Newton did not add the note (error \(code(p))).")
+            return stop("The Newton did not add the entry (error \(code(p))).")
         default:
             return ([], [])
         }

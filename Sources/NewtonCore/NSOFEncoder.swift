@@ -34,8 +34,10 @@ public enum NSOFEncoder {
             out.append(6); xlong(slots.count, &out)
             for s in slots { write(.symbol(s.key), &out) }
             for s in slots { write(s.value, &out) }
-        case .binary(let d, _):
-            out.append(3); xlong(d.count, &out); out.append(10); out += [UInt8](d)
+        case .binary(let d, let cls):
+            out.append(3); xlong(d.count, &out)
+            if let cls { write(.symbol(cls), &out) } else { out.append(10) }
+            out += [UInt8](d)
         }
     }
 }

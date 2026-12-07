@@ -50,7 +50,7 @@ struct DashboardView: View {
                 }
                 GroupBox("About this app") {
                     VStack(alignment: .leading, spacing: 6) {
-                        Label("Reading and backup never change the Newton. Only ‘New note…’ (Notes) and ‘Install package…’ (Storage) write to it, when you ask. Nothing is ever deleted.", systemImage: "lock.shield")
+                        Label("Reading and backup never change the Newton. Only ‘New note…’ (Notes), ‘Import vCard…’ (Contacts) and ‘Install package…’ (Storage) write to it, when you ask. Nothing is ever deleted.", systemImage: "lock.shield")
                         Text("Not done yet: NewtWorks and other compressed data, handwriting, restore, setting the Newton's clock, removing packages.")
                             .font(.callout).foregroundStyle(.secondary)
                     }.frame(maxWidth: .infinity, alignment: .leading).padding(4)
@@ -104,6 +104,51 @@ struct InstallPackageAction: ViewModifier {
     }
 }
 
+struct ImportContactAction: ViewModifier {
+    @EnvironmentObject var model: AppModel
+    func body(content: Content) -> some View {
+        content
+            .toolbar {
+                Button { model.chooseVCard() } label: { Label("Import vCard…", systemImage: "person.badge.plus") }
+                    .labelStyle(.titleAndIcon).disabled(model.state.isBusy).help("Adds a contact from a .vcf file to the Newton")
+            }
+            .sheet(isPresented: Binding(get: { !model.importCandidates.isEmpty }, set: { if !$0 { model.importCandidates = [] } })) { ImportContactSheet() }
+    }
+}
+
+struct ImportContactSheet: View {
+    @EnvironmentObject var model: AppModel
+    @State private var selected = 0
+    private var chosen: VCardContact? { model.importCandidates.indices.contains(selected) ? model.importCandidates[selected] : nil }
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text("Add a contact to the Newton").font(.headline)
+            List(model.importCandidates.indices, id: \.self, selection: Binding(get: { selected }, set: { selected = $0 ?? selected })) {
+                Text(model.importCandidates[$0].displayName)
+            }.frame(width: 420, height: 160)
+            if let c = chosen {
+                Text(([c.company, c.title] + c.phones.map(\.number) + [c.email, c.street, c.postalCode, c.city, c.region, c.country])
+                    .filter { !$0.isEmpty }.joined(separator: "\n")).font(.callout).textSelection(.enabled)
+                if model.contacts.contains(where: { $0.displayName.caseInsensitiveCompare(c.displayName) == .orderedSame }) {
+                    Label("A contact with this name is already in the list shown; adding makes a duplicate.", systemImage: "exclamationmark.triangle")
+                        .font(.caption).foregroundStyle(.orange)
+                }
+            }
+            Text("One contact at a time, added to internal memory. Photos, notes, birthdays and further e-mail or street addresses are left out.")
+                .font(.caption).foregroundStyle(.secondary).frame(width: 420, alignment: .leading)
+            HStack {
+                Spacer()
+                Button("Cancel") { model.importCandidates = [] }.keyboardShortcut(.cancelAction)
+                Button("Add to Newton") {
+                    guard let c = chosen else { return }
+                    model.importCandidates = []
+                    DispatchQueue.main.async { model.addContact(c) }
+                }.buttonStyle(.borderedProminent).disabled(chosen == nil)
+            }
+        }.padding(20)
+    }
+}
+
 struct NewNoteSheet: View {
     @EnvironmentObject var model: AppModel
     @Environment(\.dismiss) private var dismiss
@@ -112,13 +157,13 @@ struct NewNoteSheet: View {
         VStack(alignment: .leading, spacing: 12) {
             Text("New note on the Newton").font(.headline)
             TextEditor(text: $text).font(.body).frame(width: 420, height: 220).border(.quaternary)
-            Text("Plain text, added to Notes in internal memory. Existing notes are not changed. \(text.utf16.count) of \(NoteWriter.maxCharacters) characters.")
+            Text("Plain text, added to Notes in internal memory. Existing notes are not changed. \(text.utf16.count) of \(EntryWriter.maxCharacters) characters.")
                 .font(.caption).foregroundStyle(.secondary).frame(width: 420, alignment: .leading)
             HStack {
                 Spacer()
                 Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction)
                 Button("Add to Newton") { let t = text; dismiss(); DispatchQueue.main.async { model.addNote(t) } }
-                    .buttonStyle(.borderedProminent).disabled(NoteWriter.clean(text) == nil)
+                    .buttonStyle(.borderedProminent).disabled(EntryWriter.clean(text) == nil)
             }
         }.padding(20)
     }

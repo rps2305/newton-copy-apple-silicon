@@ -19,7 +19,7 @@ struct RootView: View {
             case .connection: ConnectionView()
             case .device: DeviceView()
             case .storage: StorageView().modifier(InstallPackageAction()).navigationTitle("Storage")
-            case .contacts: ContactsView()
+            case .contacts: ContactsView().modifier(ImportContactAction()).navigationTitle("Contacts")
             case .calendar: CalendarView()
             case .tasks: TasksView()
             case .notes: NotesView().modifier(NewNoteAction()).navigationTitle("Notes")

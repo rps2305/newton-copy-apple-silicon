@@ -12,7 +12,7 @@ final class NoteWriterTests: XCTestCase {
     }
 
     func testAddsOneNoteAndSendsNoOtherWrite() throws {
-        let w = try XCTUnwrap(NoteWriter(text: "Hello\nNewton"))
+        let w = try XCTUnwrap(EntryWriter(text: "Hello\nNewton"))
         var sent = w.start() + w.handle(stores).send + w.handle(reply(.result)).send
         let add = w.handle(reply(.result)); sent += add.send
         let done = w.handle(reply(.addedID, 77)); sent += done.send
@@ -25,17 +25,17 @@ final class NoteWriterTests: XCTestCase {
     }
 
     func testStopsBeforeAddingWhenNotesCannotBeOpened() throws {
-        let w = try XCTUnwrap(NoteWriter(text: "x"))
+        let w = try XCTUnwrap(EntryWriter(text: "x"))
         _ = w.start(); _ = w.handle(stores); _ = w.handle(reply(.result))
         XCTAssertEqual(w.handle(reply(.result, -48003)).send.map(\.command.code), ["opdn"])
         XCTAssertTrue(w.handle(reply(.result)).send.isEmpty)
     }
 
     func testTextLimitsAndTime() {
-        XCTAssertNil(NoteWriter.clean("  \n "))
-        XCTAssertNil(NoteWriter.clean(String(repeating: "a", count: 4001)))
-        XCTAssertEqual(NoteWriter.clean("a\u{0}\r\nb"), "a\rb")
-        let n = NoteWriter.entry(text: "a", minutes: 123)
+        XCTAssertNil(EntryWriter.clean("  \n "))
+        XCTAssertNil(EntryWriter.clean(String(repeating: "a", count: 4001)))
+        XCTAssertEqual(EntryWriter.clean("a\u{0}\r\nb"), "a\rb")
+        let n = EntryWriter.entry(text: "a", minutes: 123)
         XCTAssertEqual(Exporters.int(n["timestamp"]), 123)
     }
 }

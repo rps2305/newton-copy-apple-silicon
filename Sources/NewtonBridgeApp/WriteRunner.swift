@@ -25,7 +25,7 @@ struct WriteTask {
         })
     }
 
-    static func addNote(_ writer: NoteWriter) -> WriteTask {
+    static func addEntry(_ writer: EntryWriter) -> WriteTask {
         WriteTask(start: writer.start, handle: { p in
             let r = writer.handle(p)
             var sending = false, outcome: Result<Void, RunnerError>?
