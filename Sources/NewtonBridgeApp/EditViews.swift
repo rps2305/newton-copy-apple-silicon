@@ -25,7 +25,7 @@ struct EditEntryView: View {
     init(entry: AppModel.Editing) { self.entry = entry; _fields = State(initialValue: EntryEdit.fields(of: entry.original, soup: entry.soup)) }
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text("Edit and write back to the Newton").font(.headline)
+            Text("Edit entry").font(.headline)
             Form {
                 ForEach($fields) { $f in
                     switch f.kind {
@@ -35,12 +35,12 @@ struct EditEntryView: View {
                     }
                 }
             }.formStyle(.grouped).frame(width: 440, height: 320)
-            Text("This overwrites the entry on the Newton. It is refused if the Newton's copy differs from what you see. There is no undo; your backup keeps the old version.")
+            Text("Saved in the app first. Sending overwrites the entry on the Newton, and is refused if the Newton's copy differs.")
                 .font(.caption).foregroundStyle(.secondary).frame(width: 440, alignment: .leading)
             HStack {
                 Spacer()
                 Button("Cancel") { model.editing = nil }.keyboardShortcut(.cancelAction)
-                Button("Write to Newton") {
+                Button("Save") {
                     let e = entry, f = fields
                     model.editing = nil
                     DispatchQueue.main.async { model.saveEdit(e, fields: f) }
@@ -77,7 +77,7 @@ struct ImportEventSheet: View {
             HStack {
                 Spacer()
                 Button("Cancel") { model.eventCandidates = [] }.keyboardShortcut(.cancelAction)
-                Button("Add to Newton") {
+                Button("Add") {
                     guard model.eventCandidates.indices.contains(selected) else { return }
                     let e = model.eventCandidates[selected]
                     model.eventCandidates = []
@@ -107,7 +107,7 @@ struct TaskActions: ViewModifier {
                     HStack {
                         Spacer()
                         Button("Cancel") { adding = false }.keyboardShortcut(.cancelAction)
-                        Button("Add to Newton") {
+                        Button("Add") {
                             let t = text.trimmingCharacters(in: .whitespacesAndNewlines), d = day
                             adding = false
                             DispatchQueue.main.async { model.addTodo(t, day: d) }

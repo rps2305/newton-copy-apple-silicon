@@ -139,7 +139,7 @@ struct ImportContactSheet: View {
             HStack {
                 Spacer()
                 Button("Cancel") { model.importCandidates = [] }.keyboardShortcut(.cancelAction)
-                Button("Add to Newton") {
+                Button("Add") {
                     guard let c = chosen else { return }
                     model.importCandidates = []
                     DispatchQueue.main.async { model.addContact(c) }
@@ -155,14 +155,14 @@ struct NewNoteSheet: View {
     @State private var text = ""
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text("New note on the Newton").font(.headline)
+            Text("New note").font(.headline)
             TextEditor(text: $text).font(.body).frame(width: 420, height: 220).border(.quaternary)
             Text("Plain text, added to Notes in internal memory. Existing notes are not changed. \(text.utf16.count) of \(EntryWriter.maxCharacters) characters.")
                 .font(.caption).foregroundStyle(.secondary).frame(width: 420, alignment: .leading)
             HStack {
                 Spacer()
                 Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction)
-                Button("Add to Newton") { let t = text; dismiss(); DispatchQueue.main.async { model.addNote(t) } }
+                Button("Add") { let t = text; dismiss(); DispatchQueue.main.async { model.addNote(t) } }
                     .buttonStyle(.borderedProminent).disabled(EntryWriter.clean(text) == nil)
             }
         }.padding(20)

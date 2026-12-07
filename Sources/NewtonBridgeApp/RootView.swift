@@ -12,7 +12,7 @@ struct RootView: View {
                 }
             }
             .navigationSplitViewColumnWidth(min: 190, ideal: 210)
-            .safeAreaInset(edge: .bottom) { StatusPill().padding(10) }
+            .safeAreaInset(edge: .bottom) { VStack(spacing: 8) { PendingBox(); StatusPill().padding(10) } }
         } detail: {
             switch selection ?? .dashboard {
             case .dashboard: DashboardView()
@@ -31,6 +31,7 @@ struct RootView: View {
         }
         .onAppear {
             let a = CommandLine.arguments
+            model.loadPending()
             if !a.contains(where: { $0.hasPrefix("--auto") || $0 == "--load-backup" }) && model.contacts.isEmpty && !model.state.isBusy { model.loadSaved() }
             if a.contains("--auto-read") { model.connectAndRead() }
             if a.contains("--auto-full-backup") { model.connectAndRead(fullBackup: true) }

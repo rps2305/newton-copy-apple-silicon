@@ -20,7 +20,13 @@ public final class EntryWriter {
         soup = "Notes"
     }
 
-    /// A new calendar event or to-do day built by `EntryEdit`.
+    /// The frame of a new note, or nil if the text is empty or too long.
+    public static func note(text: String, now: Date = Date(), timeZone: TimeZone = .current) -> NSOFValue? {
+        clean(text).map { entry(text: $0, minutes: (Int(now.timeIntervalSince1970) + timeZone.secondsFromGMT(for: now) + 2_082_844_800) / 60) }
+    }
+    public static func contactFrame(_ c: VCardContact) -> NSOFValue { contactEntry(c) }
+
+    /// A new entry of any of the kinds above.
     public init(newEntry: NSOFValue, soup: String) { entry = newEntry; self.soup = soup }
 
     public init(contact: VCardContact) { entry = Self.contactEntry(contact); soup = "Names" }

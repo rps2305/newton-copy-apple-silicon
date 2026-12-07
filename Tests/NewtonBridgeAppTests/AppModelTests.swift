@@ -130,6 +130,24 @@ final class AppModelTests: XCTestCase {
         XCTAssertTrue(FileManager.default.fileExists(atPath: tmp.appendingPathComponent("Backups/2026-12-07_10-00-00/Names/entry-0001.nsof").path))
     }
 
+    func testChangesAreShownAtOnceMergedAndKeptAcrossStarts() throws {
+        let current = tmp.appendingPathComponent("Current")
+        write(person("Ann", uid: 1, mod: 1), soup: "Current/Names", n: 1)
+        let m = AppModel(); m.currentFolder = current; m.loadSaved()
+        func rename(_ name: String) {
+            var f = EntryEdit.fields(of: m.contacts[0].raw, soup: "Names")
+            f[0].value = name
+            m.saveEdit(.init(soup: "Names", original: m.contacts[0].raw), fields: f)
+        }
+        rename("Bea"); rename("Cas")
+        XCTAssertEqual(m.pending.count, 1); XCTAssertEqual(m.contacts.map(\.displayName), ["Cas X"])
+        m.addNote("hello")
+        let next = AppModel(); next.currentFolder = current; next.loadSaved()
+        XCTAssertEqual(next.contacts.map(\.displayName), ["Cas X"]); XCTAssertEqual(next.notes.count, 1)
+        next.discard(next.pending[0])
+        XCTAssertEqual(next.contacts.map(\.displayName), ["Ann X"])
+    }
+
     func testListIdsStayUniqueWhenUniqueIDRepeatsAcrossEntries() {
         write(person("A", uid: 7, mod: 1), soup: "Names", n: 1)
         write(person("B", uid: 7, mod: 2), soup: "Names", n: 2)   // same _uniqueID as in another store

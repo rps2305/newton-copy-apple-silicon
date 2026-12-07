@@ -20,6 +20,7 @@ final class AppModel: ObservableObject {
     /// The raw To Do List day entries, needed to edit them.
     @Published var todoEntries: [NSOFValue] = []
     @Published var editing: Editing?
+    @Published var pending: [PendingChange] = []
     @Published var eventCandidates: [ICSEvent] = []
     struct Editing: Identifiable { let id = UUID(); let soup: String; let original: NSOFValue }
     @Published var log: [LogEntry] = []
@@ -184,14 +185,14 @@ final class AppModel: ObservableObject {
         return DeviceHardware(info: Data(bytes))
     }
 
-    private func serialsAllowedToWrite() -> Set<String>? {
+    func serialsAllowedToWrite() -> Set<String>? {
         let backups = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("NewtonBridge/Backups")
         let serials = Self.backedUpSerials(in: backups)
         if serials.isEmpty { errorMessage = "Make a full backup first: writing needs one from the last 7 days with nothing skipped (turn on the card slot in Settings if a card is inserted)."; return nil }
         return serials
     }
 
-    private func write(_ task: WriteTask, allowed: Set<String>, success: String, then: @escaping () -> Void = {}) {
+    func write(_ task: WriteTask, allowed: Set<String>, success: String, then: @escaping () -> Void = {}) {
         errorMessage = nil
         let writer = WriteRunner()
         installRunner = writer
@@ -205,26 +206,27 @@ final class AppModel: ObservableObject {
             } })
     }
 
-    /// Adds one new note on the Newton. The sheet that calls this is the confirmation.
     func addNote(_ text: String) {
-        guard !state.isBusy else { return }
-        guard let writer = EntryWriter(text: text) else { errorMessage = "The note is empty or longer than \(EntryWriter.maxCharacters) characters."; return }
-        guard let serials = serialsAllowedToWrite() else { return }
-        write(.addEntry(writer), allowed: serials, success: "The note was added. Look in Notes on the Newton.")
+        guard let entry = EntryWriter.note(text: text) else { errorMessage = "The note is empty or longer than \(EntryWriter.maxCharacters) characters."; return }
+        queue(soup: "Notes", old: nil, new: entry)
     }
 
-    /// Writes the edited fields of one entry back. The sheet that calls this is the confirmation.
+    /// Keeps the edit in the app; it is written at the next send.
     func saveEdit(_ e: Editing, fields: [EditField]) {
         guard !state.isBusy else { return }
-        guard let changer = EntryChanger(soup: e.soup, original: e.original, fields: fields) else { errorMessage = "Nothing changed, or a date or number is not readable."; return }
-        guard let serials = serialsAllowedToWrite() else { return }
-        write(.change(changer), allowed: serials, success: "The change was written and read back from the Newton.") { [weak self] in
-            self?.replace(e.original, with: changer.written, soup: e.soup)
-            self?.updateKept(e.original, with: changer.written, soup: e.soup)
+        guard let new = EntryEdit.apply(fields, to: e.original, soup: e.soup) else { errorMessage = "Nothing changed, or a date or number is not readable."; return }
+        // An entry added in an earlier send has no id yet.
+        guard Exporters.int(e.original["_uniqueID"]) != nil || pending.contains(where: { $0.newValue == e.original }) else {
+            errorMessage = "Read from the Newton first, then edit this entry."; return
         }
+        queue(soup: e.soup, old: e.original, new: new)
     }
 
-    /// Shows what was just written without needing a new read.
+    func rebuildTodos() {
+        todos = todoEntries.enumerated().flatMap { n, e in TodoItem.items(from: e).map { var t = $0; t.id = "\(n)-\(t.id)"; return t } }
+    }
+
+    /// Updates one entry in the lists.
     func replace(_ old: NSOFValue, with new: NSOFValue, soup: String) {
         switch soup {
         case "Names": if let i = contacts.firstIndex(where: { $0.raw == old }), var c = Contact(new) { c.id = contacts[i].id; contacts[i] = c }
@@ -233,29 +235,24 @@ final class AppModel: ObservableObject {
         case "To Do List":
             guard let i = todoEntries.firstIndex(of: old) else { return }
             todoEntries[i] = new
-            todos = todoEntries.enumerated().flatMap { n, e in TodoItem.items(from: e).map { var t = $0; t.id = "\(n)-\(t.id)"; return t } }
+            rebuildTodos()
         default: break
         }
     }
 
     func addEvent(title: String, startMinutes: Int, duration: Int) {
-        guard !state.isBusy, let serials = serialsAllowedToWrite() else { return }
-        let writer = EntryWriter(newEntry: EntryEdit.newEvent(title: title, startMinutes: startMinutes, duration: duration), soup: "Calendar")
-        write(.addEntry(writer), allowed: serials, success: "The event was added. Read again to see it here.")
+        queue(soup: "Calendar", old: nil, new: EntryEdit.newEvent(title: title, startMinutes: startMinutes, duration: duration))
     }
 
-    /// Adds to the day's existing entry if the last read showed one, otherwise makes a new day.
+    /// A day that already has to-dos is not supported yet.
     func addTodo(_ text: String, day: Date) {
-        guard !state.isBusy else { return }
         let c = Calendar.current.dateComponents([.year, .month, .day], from: day)
-        guard let dayMinutes = EntryEdit.minutes(fromDateText: String(format: "%04d-%02d-%02d 00:00", c.year!, c.month!, c.day!)),
-              let serials = serialsAllowedToWrite() else { return }
+        guard let dayMinutes = EntryEdit.minutes(fromDateText: String(format: "%04d-%02d-%02d 00:00", c.year!, c.month!, c.day!)) else { return }
         if todoEntries.contains(where: { Exporters.int($0["Date"]) == dayMinutes }) {
-            errorMessage = "That day already has to-dos. Adding to an existing day is not supported yet: pick another day, or add it on the Newton."
+            errorMessage = "That day already has to-dos. Adding to an existing day is not supported yet: edit it on the Newton, or pick another day."
             return
         }
-        let writer = EntryWriter(newEntry: EntryEdit.newTodoDay(text, dayMinutes: dayMinutes), soup: "To Do List")
-        write(.addEntry(writer), allowed: serials, success: "The to-do was added. Read again to see it here.")
+        queue(soup: "To Do List", old: nil, new: EntryEdit.newTodoDay(text, dayMinutes: dayMinutes))
     }
 
     func chooseICS() {
@@ -280,11 +277,7 @@ final class AppModel: ObservableObject {
         importCandidates = found
     }
 
-    /// Adds one contact. The sheet that calls this is the confirmation.
-    func addContact(_ c: VCardContact) {
-        guard !state.isBusy, let serials = serialsAllowedToWrite() else { return }
-        write(.addEntry(EntryWriter(contact: c)), allowed: serials, success: "\(c.displayName) was added. Look in Names on the Newton.")
-    }
+    func addContact(_ c: VCardContact) { queue(soup: "Names", old: nil, new: EntryWriter.contactFrame(c)) }
 
     /// Asks for a package, checks it, asks to confirm, then writes it to the Newton.
     func chooseAndInstallPackage() {
@@ -341,6 +334,8 @@ final class AppModel: ObservableObject {
     /// At start: the kept data, or, the first time, the newest backup on disk.
     func loadSaved() {
         let fm = FileManager.default
+        loadPending()
+        defer { applyPending() }
         if fm.fileExists(atPath: currentFolder.path) {
             loadBackup(currentFolder)
             loadedFromBackup = false; lastBackupFolder = nil; owner = nil
@@ -365,6 +360,7 @@ final class AppModel: ObservableObject {
             try fm.createDirectory(at: currentFolder, withIntermediateDirectories: true)
         } catch { errorMessage = "The data could not be wiped: \(error.localizedDescription)"; return }
         resetResults()
+        pending = []; savePending()
         freshEntries = [:]; owner = nil; dockProtocolVersion = nil; lastReadDate = nil; lastReadSeconds = nil; lastBackupFolder = nil; loadedFromBackup = false
         state = .idle; statusDetail = "Wiped. Press ‘Read from Newton’."
     }
@@ -495,7 +491,7 @@ final class AppModel: ObservableObject {
             state = .done; lastReadDate = Date()
             statusDetail = fullBackup && backupReport?.isComplete != true ? "Backup finished but is incomplete: see the list below." : "Read complete"
             lastReadSeconds = readStart.map { Date().timeIntervalSince($0) }
-            if resuming { freshEntries = [:] } else { keep(soups: Set(requestedSoups).union(freshEntries.keys)) }
+            if resuming { freshEntries = [:] } else { keep(soups: Set(requestedSoups).union(freshEntries.keys)); applyPending() }
             // Automatic clock check on every read: re-evaluate against the Mac clock at the end of the sync.
             for (soup, c) in latestCreated.sorted(by: { $0.key < $1.key }) {
                 let days = c.ageSeconds / 86_400

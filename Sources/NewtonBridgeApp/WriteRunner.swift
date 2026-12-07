@@ -139,6 +139,7 @@ final class WriteRunner {
                     let r = task.handle(p)
                     if r.sending { sending = true; status(.installing, "Sending. Leave the Newton connected…") }
                     if let o = r.outcome { result = o }
+                    if !r.send.isEmpty { allSent = nil }      // the answer timer starts again for each request
                     try sendPackets(r.send)
                 default: break
                 }
