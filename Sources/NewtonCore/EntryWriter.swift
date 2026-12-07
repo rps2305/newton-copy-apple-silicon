@@ -20,6 +20,9 @@ public final class EntryWriter {
         soup = "Notes"
     }
 
+    /// A new calendar event or to-do day built by `EntryEdit`.
+    public init(newEntry: NSOFValue, soup: String) { entry = newEntry; self.soup = soup }
+
     public init(contact: VCardContact) { entry = Self.contactEntry(contact); soup = "Names" }
 
     static func contactEntry(_ c: VCardContact) -> NSOFValue {

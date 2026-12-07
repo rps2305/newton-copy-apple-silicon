@@ -40,7 +40,7 @@ struct ContactDetail: View {
     let c: Contact
     var body: some View {
         Form {
-            Section { Text(c.displayName).font(.title2.weight(.semibold)); if !c.company.isEmpty && c.company != c.displayName { Text(c.company) } }
+            Section { HStack { Text(c.displayName).font(.title2.weight(.semibold)); Spacer(); EditButton(soup: "Names", original: c.raw) }; if !c.company.isEmpty && c.company != c.displayName { Text(c.company) } }
             if !c.phones.isEmpty { Section("Phone") { ForEach(c.phones, id: \.self) { Text($0).textSelection(.enabled) } } }
             if let e = c.email { Section("Email") { Text(e).textSelection(.enabled) } }
             let addr = [c.address, [c.postalCode, c.city].compactMap { $0 }.joined(separator: " "), c.region, c.country].compactMap { $0 }.filter { !$0.isEmpty }
@@ -64,7 +64,7 @@ struct CalendarView: View {
             else {
                 List(items) { a in
                     VStack(alignment: .leading, spacing: 3) {
-                        Text(a.title).font(.headline)
+                        HStack { Text(a.title).font(.headline); Spacer(); EditButton(soup: "Calendar", original: a.raw) }
                         Text("\(a.start.formatted(newtonStyle(.abbreviated, .shortened))) – \(a.end.formatted(newtonStyle(.omitted, .shortened)))")
                             .foregroundStyle(.secondary)
                         if let l = a.location { Label(l, systemImage: "mappin").font(.caption).foregroundStyle(.secondary) }
@@ -98,6 +98,8 @@ struct TasksView: View {
                         }
                         Spacer()
                         if t.priority > 0 { Text("P\(t.priority)").font(.caption).padding(.horizontal, 6).background(.quaternary, in: Capsule()) }
+                        // The id is "<position of the day entry>-<entry id>-<topic>".
+                        if let n = Int(t.id.prefix { $0 != "-" }), model.todoEntries.indices.contains(n) { EditButton(soup: "To Do List", original: model.todoEntries[n]) }
                     }
                 }
             }
@@ -207,7 +209,7 @@ struct NotesView: View {
                         if let n = model.notes.first(where: { $0.id == selected }) {
                             ScrollView {
                                 VStack(alignment: .leading, spacing: 10) {
-                                    Text(n.displayTitle).font(.title2.bold())
+                                    HStack { Text(n.displayTitle).font(.title2.bold()); Spacer(); EditButton(soup: "Notes", original: n.raw) }
                                     Text(n.body.isEmpty ? "(no text)" : n.body).textSelection(.enabled)
                                     if !n.shapes.isEmpty { ShapesView(shapes: n.shapes).frame(maxWidth: .infinity, alignment: .leading) }
                                     if n.inkItems > 0 { Label("\(n.inkItems) handwriting/ink item(s) are kept in the backup but cannot be drawn yet (format not documented).", systemImage: "scribble").font(.caption).foregroundStyle(.secondary) }

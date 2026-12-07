@@ -25,6 +25,21 @@ struct WriteTask {
         })
     }
 
+    static func change(_ changer: EntryChanger) -> WriteTask {
+        WriteTask(start: changer.start, handle: { p in
+            let r = changer.handle(p)
+            var sending = false, outcome: Result<Void, RunnerError>?
+            for e in r.events {
+                switch e {
+                case .sending: sending = true
+                case .changed: outcome = .success(())
+                case .failed(let m): outcome = .failure(RunnerError(m))
+                }
+            }
+            return (r.send, sending, outcome)
+        })
+    }
+
     static func addEntry(_ writer: EntryWriter) -> WriteTask {
         WriteTask(start: writer.start, handle: { p in
             let r = writer.handle(p)

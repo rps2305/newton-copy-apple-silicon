@@ -50,7 +50,7 @@ struct DashboardView: View {
                 }
                 GroupBox("About this app") {
                     VStack(alignment: .leading, spacing: 6) {
-                        Label("Reading and backup never change the Newton. Only ‘New note…’ (Notes), ‘Import vCard…’ (Contacts) and ‘Install package…’ (Storage) write to it, when you ask. Nothing is ever deleted.", systemImage: "lock.shield")
+                        Label("Reading and backup never change the Newton. It is written to only when you ask: Edit…, New note…, New to-do…, Import and Install package…. Nothing is ever deleted.", systemImage: "lock.shield")
                         Text("Not done yet: NewtWorks and other compressed data, handwriting, restore, setting the Newton's clock, removing packages.")
                             .font(.callout).foregroundStyle(.secondary)
                     }.frame(maxWidth: .infinity, alignment: .leading).padding(4)

@@ -93,6 +93,19 @@ final class AppModelTests: XCTestCase {
         XCTAssertTrue(FileManager.default.fileExists(atPath: tmp.appendingPathComponent("interrupted").path))
     }
 
+    func testEachTodoPointsAtItsOwnDayEntry() {
+        func day(_ id: Int, _ texts: [String]) -> NSOFValue {
+            .frame([("class", .symbol("todo")), ("Date", .int(id * 1440)), ("_uniqueID", .int(id)),
+                    ("topics", .array(texts.map { EntryEdit.todoTopic($0) }, classSymbol: nil))])
+        }
+        let m = AppModel()
+        for (i, d) in [day(1, ["a", "b"]), day(2, ["c"])].enumerated() { m.addEntry(soup: "To Do List", value: d, raw: Data([UInt8(i)])) }
+        for t in m.todos {
+            let entry = m.todoEntries[Int(t.id.prefix { $0 != "-" })!]
+            XCTAssertTrue(TodoItem.items(from: entry).contains { $0.text == t.text })
+        }
+    }
+
     func testListIdsStayUniqueWhenUniqueIDRepeatsAcrossEntries() {
         write(person("A", uid: 7, mod: 1), soup: "Names", n: 1)
         write(person("B", uid: 7, mod: 2), soup: "Names", n: 2)   // same _uniqueID as in another store

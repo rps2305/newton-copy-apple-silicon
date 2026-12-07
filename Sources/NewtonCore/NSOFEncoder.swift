@@ -27,13 +27,16 @@ public enum NSOFEncoder {
             let units = Array(s.utf16) + [0]
             out.append(8); xlong(units.count * 2, &out)
             for u in units { out += [UInt8(u >> 8), UInt8(u & 0xff)] }
-        case .array(let items, _):
-            out.append(5); xlong(items.count, &out)
+        case .array(let items, let cls):
+            out.append(cls == nil ? 5 : 4); xlong(items.count, &out)
+            if let cls { write(.symbol(cls), &out) }
             for i in items { write(i, &out) }
         case .frame(let slots):
             out.append(6); xlong(slots.count, &out)
             for s in slots { write(.symbol(s.key), &out) }
             for s in slots { write(s.value, &out) }
+        case .binary(let d, let cls) where cls == "smallRect" && d.count == 4:
+            out.append(11); out += [UInt8](d)
         case .binary(let d, let cls):
             out.append(3); xlong(d.count, &out)
             if let cls { write(.symbol(cls), &out) } else { out.append(10) }

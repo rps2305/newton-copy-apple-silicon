@@ -36,6 +36,9 @@ public struct DockCommand: Hashable, ExpressibleByStringLiteral, CustomStringCon
     /// WRITE command, used only by `NoteWriter`: add one entry; the Newton answers `adid` with the new id.
     public static let addEntry: DockCommand = "adde"
     public static let addedID: DockCommand = "adid"
+    /// `rete` asks for one entry by id (a query). `cent` WRITES a changed entry and is used only by `EntryChanger`.
+    public static let returnEntry: DockCommand = "rete"
+    public static let changedEntry: DockCommand = "cent"
 }
 
 /// `newtdock` + command (4) + length (4, BE) + payload padded to a multiple of 4.

@@ -2,6 +2,8 @@
 
 ## 2026-12-07
 
+- **Edit and write back** (`rete`, compare, `cent`, `rete` check) for contacts, calendar events, to-dos and unstyled typed notes in the internal store; refused if the Newton's copy differs or cannot be re-encoded faithfully. The NSOF encoder now keeps array classes and small rects.
+- **Import .ics…** (Calendar) and **New to-do…** (Tasks). None of this has run on hardware yet.
 - **Import vCard…** on the Contacts screen (writes): adds one chosen contact to the internal Names soup. The NSOF encoder now keeps a binary object's class (needed for phone types). Verified on hardware: the owner saw the contact on the Newton.
 - **New note…** moved to the Notes screen and **Install package…** to the Storage screen.
 - **New note…** (writes to the Newton): adds one plain-text note to the internal Notes soup (`ssou`, `adde` → `adid`). Needs the same recent full backup as install. Never changes or deletes entries. Verified on hardware: the owner found the note on a later read.

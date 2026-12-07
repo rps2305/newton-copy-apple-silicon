@@ -17,6 +17,11 @@ final class AppModel: ObservableObject {
     @Published var todos: [TodoItem] = []
     @Published var notes: [NewtonNote] = []
     @Published var documents: [NewtWorksDocument] = []
+    /// The raw To Do List day entries, needed to edit them.
+    @Published var todoEntries: [NSOFValue] = []
+    @Published var editing: Editing?
+    @Published var eventCandidates: [ICSEvent] = []
+    struct Editing: Identifiable { let id = UUID(); let soup: String; let original: NSOFValue }
     @Published var log: [LogEntry] = []
     @Published var undecodableEntries = 0
     @Published var lastReadDate: Date?
@@ -179,7 +184,7 @@ final class AppModel: ObservableObject {
         return serials
     }
 
-    private func write(_ task: WriteTask, allowed: Set<String>, success: String) {
+    private func write(_ task: WriteTask, allowed: Set<String>, success: String, then: @escaping () -> Void = {}) {
         errorMessage = nil
         let writer = WriteRunner()
         installRunner = writer
@@ -189,7 +194,7 @@ final class AppModel: ObservableObject {
             finished: { [weak self] err in DispatchQueue.main.async {
                 self?.installRunner = nil
                 if let err { self?.state = .failed; self?.statusDetail = err.localizedDescription; self?.errorMessage = err.localizedDescription }
-                else { self?.state = .done; self?.statusDetail = success }
+                else { self?.state = .done; self?.statusDetail = success; then() }
             } })
     }
 
@@ -199,6 +204,59 @@ final class AppModel: ObservableObject {
         guard let writer = EntryWriter(text: text) else { errorMessage = "The note is empty or longer than \(EntryWriter.maxCharacters) characters."; return }
         guard let serials = serialsAllowedToWrite() else { return }
         write(.addEntry(writer), allowed: serials, success: "The note was added. Look in Notes on the Newton.")
+    }
+
+    /// Writes the edited fields of one entry back. The sheet that calls this is the confirmation.
+    func saveEdit(_ e: Editing, fields: [EditField]) {
+        guard !state.isBusy else { return }
+        guard let changer = EntryChanger(soup: e.soup, original: e.original, fields: fields) else { errorMessage = "Nothing changed, or a date or number is not readable."; return }
+        guard let serials = serialsAllowedToWrite() else { return }
+        write(.change(changer), allowed: serials, success: "The change was written and read back from the Newton.") { [weak self] in
+            self?.replace(e.original, with: changer.written, soup: e.soup)
+        }
+    }
+
+    /// Shows what was just written without needing a new read.
+    func replace(_ old: NSOFValue, with new: NSOFValue, soup: String) {
+        switch soup {
+        case "Names": if let i = contacts.firstIndex(where: { $0.raw == old }), var c = Contact(new) { c.id = contacts[i].id; contacts[i] = c }
+        case "Calendar": if let i = appointments.firstIndex(where: { $0.raw == old }), var c = CalendarItem(new) { c.id = appointments[i].id; appointments[i] = c }
+        case "Notes": if let i = notes.firstIndex(where: { $0.raw == old }), var n = NewtonNote(new) { n.id = notes[i].id; notes[i] = n }
+        case "To Do List":
+            guard let i = todoEntries.firstIndex(of: old) else { return }
+            todoEntries[i] = new
+            todos = todoEntries.enumerated().flatMap { n, e in TodoItem.items(from: e).map { var t = $0; t.id = "\(n)-\(t.id)"; return t } }
+        default: break
+        }
+    }
+
+    func addEvent(title: String, startMinutes: Int, duration: Int) {
+        guard !state.isBusy, let serials = serialsAllowedToWrite() else { return }
+        let writer = EntryWriter(newEntry: EntryEdit.newEvent(title: title, startMinutes: startMinutes, duration: duration), soup: "Calendar")
+        write(.addEntry(writer), allowed: serials, success: "The event was added. Read again to see it here.")
+    }
+
+    /// Adds to the day's existing entry if the last read showed one, otherwise makes a new day.
+    func addTodo(_ text: String, day: Date) {
+        guard !state.isBusy else { return }
+        let c = Calendar.current.dateComponents([.year, .month, .day], from: day)
+        guard let dayMinutes = EntryEdit.minutes(fromDateText: String(format: "%04d-%02d-%02d 00:00", c.year!, c.month!, c.day!)),
+              let serials = serialsAllowedToWrite() else { return }
+        if todoEntries.contains(where: { Exporters.int($0["Date"]) == dayMinutes }) {
+            errorMessage = "That day already has to-dos. Adding to an existing day is not supported yet: pick another day, or add it on the Newton."
+            return
+        }
+        let writer = EntryWriter(newEntry: EntryEdit.newTodoDay(text, dayMinutes: dayMinutes), soup: "To Do List")
+        write(.addEntry(writer), allowed: serials, success: "The to-do was added. Read again to see it here.")
+    }
+
+    func chooseICS() {
+        let panel = NSOpenPanel(); panel.prompt = "Choose calendar file"; panel.allowedContentTypes = [.calendarEvent]
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        guard let data = try? Data(contentsOf: url), data.count < 5_000_000, let text = String(data: data, encoding: .utf8) else { errorMessage = "Cannot read \(url.lastPathComponent)."; return }
+        let found = ICSEvent.parse(text)
+        if found.isEmpty { errorMessage = "No single, timed events in \(url.lastPathComponent) (repeating and all-day events are not supported)." }
+        eventCandidates = found
     }
 
     /// Contacts read from a chosen vCard file, waiting for the user to pick one.
@@ -282,7 +340,7 @@ final class AppModel: ObservableObject {
     }
 
     private func resetResults() {
-        stores = []; soups = [:]; contacts = []; appointments = []; todos = []; notes = []; documents = []; log = []; undecodableEntries = 0
+        stores = []; soups = [:]; contacts = []; appointments = []; todos = []; notes = []; documents = []; todoEntries = []; editing = nil; log = []; undecodableEntries = 0
         entryCounters = [:]; savedCounts = [:]; installedPackages = []; hardware = nil; clockCheck = nil; latestCreated = [:]; latestCreatedID = [:]
         backupSources = []; backupSource = .internalStore
         backupReport = nil; fullBackup = false; resuming = false; writeFailures = []
@@ -352,7 +410,11 @@ final class AppModel: ObservableObject {
         // _uniqueID is only unique per store/soup (internal and card can repeat it), so list ids are made unique here.
         case "Names": if var c = Contact(value) { c.id = contacts.count; contacts.append(c) }
         case "Calendar": if var c = CalendarItem(value) { c.id = appointments.count; appointments.append(c) }
-        case "To Do List": todos.append(contentsOf: TodoItem.items(from: value).map { var t = $0; t.id = "\(todos.count)-\(t.id)"; return t })
+        case "To Do List":
+            guard case .frame = value else { break }
+            let position = todoEntries.count
+            todoEntries.append(value)
+            todos.append(contentsOf: TodoItem.items(from: value).map { var t = $0; t.id = "\(position)-\(t.id)"; return t })
         case "Notes": if var n = NewtonNote(value) { n.id = notes.count; notes.append(n) }
         case "NewtWorks": if var d = NewtWorksDocument(value) { d.id = documents.count; documents.append(d) }
         default: break   // soups the app does not decode are only kept as raw bytes

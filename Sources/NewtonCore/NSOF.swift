@@ -62,6 +62,15 @@ public struct NSOFDecoder {
     private let bytes: [UInt8]
     private var pos = 0
     private var precedents: [NSOFValue] = []
+    /// Set when something cannot be written back as it was read (large binaries, classes that are not symbols).
+    private var lossy = false
+
+    public static func canRewrite(_ data: Data) -> Bool {
+        var d = NSOFDecoder(data)
+        guard d.bytes.first == 2 else { return false }
+        d.pos = 1
+        return (try? d.object()) != nil && !d.lossy
+    }
 
     public init(_ data: Data) { bytes = [UInt8](data) }
 
@@ -121,6 +130,7 @@ public struct NSOFDecoder {
         case 1: return .character(UInt16(try byte()))
         case 2: let h = UInt16(try byte()), l = UInt16(try byte()); return .character(h << 8 | l)
         case 12:
+            lossy = true
             // Large binary (compressed store object). Layout measured on 21 real package entries:
             // class, compressed byte, length L (4 BE), K (4 BE, compressor-name length), then L+K+8 more bytes.
             // Kept as raw bytes (not decompressed).
@@ -196,7 +206,7 @@ public struct NSOFDecoder {
         let t = try byte()
         pos -= 1
         if t == 7 || t == 9 { return try symbolName() }
-        _ = try object()   // class given as another object; not represented
+        if try object() != .null { lossy = true }   // class given as another object; not represented
         return nil
     }
 }
