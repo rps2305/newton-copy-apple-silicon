@@ -33,6 +33,9 @@ public struct DockCommand: Hashable, ExpressibleByStringLiteral, CustomStringCon
     /// WRITE commands, used only by `PackageInstaller` (documented in NewtonKit): request to install, load package.
     public static let requestToInstall: DockCommand = "rins"
     public static let loadPackage: DockCommand = "lpkg"
+    /// WRITE command, used only by `NoteWriter`: add one entry; the Newton answers `adid` with the new id.
+    public static let addEntry: DockCommand = "adde"
+    public static let addedID: DockCommand = "adid"
 }
 
 /// `newtdock` + command (4) + length (4, BE) + payload padded to a multiple of 4.

@@ -142,7 +142,7 @@ final class AppModel: ObservableObject {
     }
 
     func cancel() { runner?.cancel(); installRunner?.cancel() }
-    private var installRunner: InstallRunner?
+    private var installRunner: WriteRunner?
 
     /// Serial numbers of the Newtons that have a full backup of every store, started no more than `days` ago.
     /// The age comes from the folder name (the start time), so continuing an old backup does not make it recent.
@@ -171,6 +171,35 @@ final class AppModel: ObservableObject {
         return DeviceHardware(info: Data(bytes))
     }
 
+    private func serialsAllowedToWrite() -> Set<String>? {
+        let backups = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("NewtonBridge/Backups")
+        let serials = Self.backedUpSerials(in: backups)
+        if serials.isEmpty { errorMessage = "Make a full backup first: writing needs one from the last 7 days with nothing skipped (turn on the card slot in Settings if a card is inserted)."; return nil }
+        return serials
+    }
+
+    private func write(_ task: WriteTask, allowed: Set<String>, success: String) {
+        errorMessage = nil
+        let writer = WriteRunner()
+        installRunner = writer
+        state = .preparingAdapter
+        writer.start(task, allowedSerials: allowed, baud: UInt32(baud), firmwarePath: firmwarePath,
+            status: { [weak self] s, d in DispatchQueue.main.async { self?.state = s; self?.statusDetail = d } },
+            finished: { [weak self] err in DispatchQueue.main.async {
+                self?.installRunner = nil
+                if let err { self?.state = .failed; self?.statusDetail = err.localizedDescription; self?.errorMessage = err.localizedDescription }
+                else { self?.state = .done; self?.statusDetail = success }
+            } })
+    }
+
+    /// Adds one new note on the Newton. The sheet that calls this is the confirmation.
+    func addNote(_ text: String) {
+        guard !state.isBusy else { return }
+        guard let writer = NoteWriter(text: text) else { errorMessage = "The note is empty or longer than \(NoteWriter.maxCharacters) characters."; return }
+        guard let serials = serialsAllowedToWrite() else { return }
+        write(.addNote(writer), allowed: serials, success: "The note was added. Look in Notes on the Newton.")
+    }
+
     /// Asks for a package, checks it, asks to confirm, then writes it to the Newton.
     func chooseAndInstallPackage() {
         guard !state.isBusy else { return }
@@ -178,9 +207,7 @@ final class AppModel: ObservableObject {
         guard panel.runModal() == .OK, let url = panel.url else { return }
         guard let data = try? Data(contentsOf: url) else { errorMessage = "Cannot read \(url.lastPathComponent)."; return }
         if let why = PackageInstaller.validate(data) { errorMessage = "Not installed: \(why)."; return }
-        let backups = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("NewtonBridge/Backups")
-        let serials = Self.backedUpSerials(in: backups)
-        guard !serials.isEmpty else { errorMessage = "Make a full backup first: installing needs one from the last 7 days with nothing skipped (turn on the card slot in Settings if a card is inserted)."; return }
+        guard let serials = serialsAllowedToWrite() else { return }
         let alert = NSAlert()
         alert.alertStyle = .warning
         alert.messageText = "Install \(url.lastPathComponent) on the Newton?"
@@ -188,17 +215,7 @@ final class AppModel: ObservableObject {
         alert.addButton(withTitle: "Cancel")
         alert.addButton(withTitle: "Install")
         guard alert.runModal() == .alertSecondButtonReturn else { return }
-        errorMessage = nil
-        let installer = InstallRunner()
-        installRunner = installer
-        state = .preparingAdapter
-        installer.start(package: data, allowedSerials: serials, baud: UInt32(baud), firmwarePath: firmwarePath,
-            status: { [weak self] s, d in DispatchQueue.main.async { self?.state = s; self?.statusDetail = d } },
-            finished: { [weak self] err in DispatchQueue.main.async {
-                self?.installRunner = nil
-                if let err { self?.state = .failed; self?.statusDetail = err.localizedDescription; self?.errorMessage = err.localizedDescription }
-                else { self?.state = .done; self?.statusDetail = "The Newton reports the package as installed. Follow any prompts on it." }
-            } })
+        write(.install(data), allowed: serials, success: "The Newton reports the package as installed. Follow any prompts on it.")
     }
 
     private func setHardware(_ h: DeviceHardware) {

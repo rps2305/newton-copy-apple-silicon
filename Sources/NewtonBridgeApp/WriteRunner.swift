@@ -2,26 +2,65 @@ import Foundation
 import NewtonCore
 import KeyspanTransport
 
-/// WRITES to the Newton: installs one package. Kept apart from the read-only `SessionRunner`. Same sequence as the CLI `install`.
-final class InstallRunner {
+/// One thing written to the Newton.
+struct WriteTask {
+    let start: () -> [DockPacket]
+    /// `sending`: the data is on its way. `outcome`: the Newton's final answer.
+    let handle: (DockPacket) -> (send: [DockPacket], sending: Bool, outcome: Result<Void, RunnerError>?)
+
+    static func install(_ package: Data) -> WriteTask {
+        let installer = PackageInstaller(package: package)
+        return WriteTask(start: installer.start, handle: { p in
+            let r = installer.handle(p)
+            var sending = false, outcome: Result<Void, RunnerError>?
+            for e in r.events {
+                switch e {
+                case .requested: break
+                case .loading: sending = true
+                case .installed: outcome = .success(())
+                case .failed(let m): outcome = .failure(RunnerError(m))
+                }
+            }
+            return (r.send, sending, outcome)
+        })
+    }
+
+    static func addNote(_ writer: NoteWriter) -> WriteTask {
+        WriteTask(start: writer.start, handle: { p in
+            let r = writer.handle(p)
+            var sending = false, outcome: Result<Void, RunnerError>?
+            for e in r.events {
+                switch e {
+                case .sending: sending = true
+                case .added: outcome = .success(())
+                case .failed(let m): outcome = .failure(RunnerError(m))
+                }
+            }
+            return (r.send, sending, outcome)
+        })
+    }
+}
+
+/// WRITES to the Newton: runs one `WriteTask`. Kept apart from the read-only `SessionRunner`.
+final class WriteRunner {
     private let lock = NSLock()
     private var cancelled = false
     private func isCancelled() -> Bool { lock.lock(); defer { lock.unlock() }; return cancelled }
     /// Only has an effect while waiting: once the package is being sent it is not interrupted.
     func cancel() { lock.lock(); cancelled = true; lock.unlock() }
 
-    func start(package: Data, allowedSerials: Set<String>, baud: UInt32, firmwarePath: String,
+    func start(_ task: WriteTask, allowedSerials: Set<String>, baud: UInt32, firmwarePath: String,
                status: @escaping (ConnectionState, String) -> Void, finished: @escaping (Error?) -> Void) {
         Thread.detachNewThread { [self] in
-            do { try run(package: package, allowedSerials: allowedSerials, baud: baud, firmwarePath: firmwarePath, status: status); finished(nil) }
+            do { try run(task, allowedSerials: allowedSerials, baud: baud, firmwarePath: firmwarePath, status: status); finished(nil) }
             catch { finished(error) }
         }
     }
 
-    private func run(package: Data, allowedSerials: Set<String>, baud: UInt32, firmwarePath: String,
+    private func run(_ task: WriteTask, allowedSerials: Set<String>, baud: UInt32, firmwarePath: String,
                      status: (ConnectionState, String) -> Void) throws {
         let activity = ProcessInfo.processInfo.beginActivity(
-            options: [.userInitiated, .latencyCritical, .idleSystemSleepDisabled], reason: "Newton package install")
+            options: [.userInitiated, .latencyCritical, .idleSystemSleepDisabled], reason: "Writing to the Newton")
         defer { ProcessInfo.processInfo.endActivity(activity) }
         status(.preparingAdapter, "Looking for the Keyspan adapter…")
         let devices = KeyspanTransport.listKeyspanDevices()
@@ -35,7 +74,6 @@ final class InstallRunner {
         let transport = try KeyspanTransport(baud: baud)
         defer { transport.close() }
         let session = DockSession()
-        let installer = PackageInstaller(package: package)
         var hardware: DeviceHardware?
         var started = false, sending = false
         var allSent: Date?
@@ -44,7 +82,7 @@ final class InstallRunner {
         let waitUntil = Date().addingTimeInterval(300)
         func send(_ frames: [Data]) throws { for f in frames { try transport.write(f) } }
         func sendPackets(_ ps: [DockPacket]) throws { for p in ps { try send(session.frames(for: p)) } }
-        let unknown = "The result is unknown: check Extras on the Newton before trying again."
+        let unknown = "The result is unknown: check on the Newton before trying again."
         status(.waitingForNewton, "On the Newton: Extras › Dock › Serial › Connect")
 
         while result == nil {
@@ -59,7 +97,7 @@ final class InstallRunner {
             if started, Date().timeIntervalSince(lastProgress) > 90 { throw RunnerError("The Newton stopped responding. " + unknown) }
             // Keep-alives count as traffic, so also limit the wait for the answer once the whole package has arrived.
             if sending, !session.hasPendingOutput {
-                if let t = allSent { if Date().timeIntervalSince(t) > 120 { throw RunnerError("No answer after sending the package. " + unknown) } }
+                if let t = allSent { if Date().timeIntervalSince(t) > 120 { throw RunnerError("No answer after sending. " + unknown) } }
                 else { allSent = Date() }
             }
             if bytes.isEmpty { continue }
@@ -79,19 +117,13 @@ final class InstallRunner {
                     }
                     started = true; lastProgress = Date()
                     try send(session.frames(for: DockPacket(command: .desktopInControl)))
-                    try sendPackets(installer.start())
+                    try sendPackets(task.start())
                 case .received(let p):
                     if p.command == .newtonName, let hw = NewtonName(payload: p.payload)?.hardware { hardware = hw }
                     guard started, result == nil else { continue }
-                    let r = installer.handle(p)
-                    for ev in r.events {
-                        switch ev {
-                        case .requested: break
-                        case .loading: sending = true; status(.installing, "Sending the package. Leave the Newton connected…")
-                        case .installed: result = .success(())
-                        case .failed(let m): result = .failure(RunnerError(m))
-                        }
-                    }
+                    let r = task.handle(p)
+                    if r.sending { sending = true; status(.installing, "Sending. Leave the Newton connected…") }
+                    if let o = r.outcome { result = o }
                     try sendPackets(r.send)
                 default: break
                 }

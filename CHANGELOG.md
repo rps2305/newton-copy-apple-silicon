@@ -2,6 +2,7 @@
 
 ## 2026-12-07
 
+- **New note…** (writes to the Newton): adds one plain-text note to the internal Notes soup (`ssou`, `adde` → `adid`). Needs the same recent full backup as install. Never changes or deletes entries. Not yet run on hardware.
 - Install check tightened: a backup's age counts from when it was started, and one with a skipped store does not qualify. Continue backup sets old partial files aside when a soup turns out empty.
 - Review fixes: install no longer waits forever if the Newton only sends keep-alives; Continue backup refuses a backup without a serial number; an incomplete full backup is no longer reported as "Read complete".
 - **Export all…** on a loaded backup with several stores writes one folder per store, and now includes NewtWorks databases as CSV.

@@ -11,7 +11,7 @@ enum ConnectionState: Equatable {
         case .waitingForNewton: return "Waiting for Newton"
         case .connected: return "Connected"
         case .reading: return "Reading (read-only)…"
-        case .installing: return "Installing (writes to the Newton)…"
+        case .installing: return "Writing to the Newton…"
         case .done: return "Finished"
         case .failed: return "Failed"
         }

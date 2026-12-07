@@ -3,6 +3,7 @@ import NewtonCore
 
 struct DashboardView: View {
     @EnvironmentObject var model: AppModel
+    @State private var writingNote = false
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 20) {
@@ -26,6 +27,7 @@ struct DashboardView: View {
                                 Button("Full backup") { model.connectAndRead(fullBackup: true) }
                                     .help("Saves every soup, including packages and system data. Read-only; can take several minutes.")
                                 Spacer()
+                                Button("New note…") { writingNote = true }.help("Adds a new note on the Newton")
                                 Button("Install package…") { model.chooseAndInstallPackage() }
                                     .help("Writes a .pkg to the Newton, after a confirmation")
                                 Button("Load backup…") { model.chooseBackup() }
@@ -52,7 +54,7 @@ struct DashboardView: View {
                 }
                 GroupBox("About this app") {
                     VStack(alignment: .leading, spacing: 6) {
-                        Label("Reading and backup never change the Newton. Only ‘Install package…’ writes to it, after you confirm. Nothing is ever deleted.", systemImage: "lock.shield")
+                        Label("Reading and backup never change the Newton. Only ‘New note…’ and ‘Install package…’ write to it, when you ask. Nothing is ever deleted.", systemImage: "lock.shield")
                         Text("Not done yet: NewtWorks and other compressed data, handwriting, restore, setting the Newton's clock, removing packages.")
                             .font(.callout).foregroundStyle(.secondary)
                     }.frame(maxWidth: .infinity, alignment: .leading).padding(4)
@@ -79,6 +81,27 @@ struct DashboardView: View {
             }.padding(24)
         }
         .navigationTitle("Dashboard")
+        .sheet(isPresented: $writingNote) { NewNoteSheet() }
+    }
+}
+
+struct NewNoteSheet: View {
+    @EnvironmentObject var model: AppModel
+    @Environment(\.dismiss) private var dismiss
+    @State private var text = ""
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text("New note on the Newton").font(.headline)
+            TextEditor(text: $text).font(.body).frame(width: 420, height: 220).border(.quaternary)
+            Text("Plain text, added to Notes in internal memory. Existing notes are not changed. \(text.utf16.count) of \(NoteWriter.maxCharacters) characters.")
+                .font(.caption).foregroundStyle(.secondary).frame(width: 420, alignment: .leading)
+            HStack {
+                Spacer()
+                Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction)
+                Button("Add to Newton") { let t = text; dismiss(); DispatchQueue.main.async { model.addNote(t) } }
+                    .buttonStyle(.borderedProminent).disabled(NoteWriter.clean(text) == nil)
+            }
+        }.padding(20)
     }
 }
 
@@ -138,7 +161,7 @@ struct ConnectionView: View {
             }
             Section {
                 HStack {
-                    if model.state == .installing { Text("Installing: cannot be interrupted.") }
+                    if model.state == .installing { Text("Writing: cannot be interrupted.") }
                     else if model.state.isBusy { Button("Cancel") { model.cancel() } }
                     else { Button("Read from Newton") { model.connectAndRead() }.buttonStyle(.borderedProminent) }
                 }
