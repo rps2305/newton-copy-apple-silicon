@@ -139,6 +139,7 @@ struct DiagnosticsView: View {
 
 struct SettingsView: View {
     @EnvironmentObject var model: AppModel
+    @State private var confirmWipe = false
     var body: some View {
         Form {
             Section("Serial") {
@@ -166,6 +167,13 @@ struct SettingsView: View {
                 Toggle("Also read the PC card slot", isOn: model.$includeCard)
                 Text("Off by default: selecting an empty slot made an eMate drop the connection. Turn on when a card is inserted.")
                     .font(.caption).foregroundStyle(.secondary)
+            }
+            Section("Fresh start") {
+                Button("Wipe app data…", role: .destructive) { confirmWipe = true }.disabled(model.state.isBusy)
+                    .confirmationDialog("Wipe the data shown in the app?", isPresented: $confirmWipe) {
+                        Button("Wipe", role: .destructive) { model.wipeKept() }
+                    } message: { Text("Contacts, calendar, to-dos, notes and documents are removed from the app. Your backups and the Newton are not touched.") }
+                Text("Removes only the app's kept copy of the last read. Backups stay on disk.").font(.caption).foregroundStyle(.secondary)
             }
             Section("Adapter firmware") {
                 TextField("Path to usa28x.fw", text: model.$firmwarePath)

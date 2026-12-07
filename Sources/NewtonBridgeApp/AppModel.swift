@@ -344,13 +344,29 @@ final class AppModel: ObservableObject {
         if fm.fileExists(atPath: currentFolder.path) {
             loadBackup(currentFolder)
             loadedFromBackup = false; lastBackupFolder = nil; owner = nil
-            statusDetail = "Showing the data of the last read" + (lastReadDate.map { " (\($0.formatted(date: .abbreviated, time: .shortened)))" } ?? "") + "."
+            let empty = ((try? fm.contentsOfDirectory(atPath: currentFolder.path)) ?? []).isEmpty
+            if empty { lastReadDate = nil }
+            statusDetail = empty ? "Ready. Press ‘Read from Newton’." : "Showing the data of the last read" + (lastReadDate.map { " (\($0.formatted(date: .abbreviated, time: .shortened)))" } ?? "") + "."
             return
         }
         let backups = currentFolder.deletingLastPathComponent().appendingPathComponent("Backups")
         let newest = ((try? fm.contentsOfDirectory(atPath: backups.path)) ?? []).sorted(by: >)
             .first { fm.fileExists(atPath: backups.appendingPathComponent($0 + "/Names").path) }
         if let newest { loadBackup(backups.appendingPathComponent(newest)) }
+    }
+
+    /// Fresh start: forgets the data shown in the app. Backups and the Newton are not touched.
+    func wipeKept() {
+        guard !state.isBusy else { return }
+        let fm = FileManager.default
+        do {
+            if fm.fileExists(atPath: currentFolder.path) { try fm.removeItem(at: currentFolder) }
+            // An empty folder, so the next start stays empty instead of picking up a backup.
+            try fm.createDirectory(at: currentFolder, withIntermediateDirectories: true)
+        } catch { errorMessage = "The data could not be wiped: \(error.localizedDescription)"; return }
+        resetResults()
+        freshEntries = [:]; owner = nil; dockProtocolVersion = nil; lastReadDate = nil; lastReadSeconds = nil; lastBackupFolder = nil; loadedFromBackup = false
+        state = .idle; statusDetail = "Wiped. Press ‘Read from Newton’."
     }
 
     /// Loads a previous read (folder of <soup>/entry-NNNN.nsof) from disk; no Newton needed, nothing is written.

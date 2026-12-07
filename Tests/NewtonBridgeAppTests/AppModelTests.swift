@@ -119,6 +119,17 @@ final class AppModelTests: XCTestCase {
         XCTAssertFalse(next.loadedFromBackup)
     }
 
+    func testWipeStaysEmptyAndLeavesBackups() {
+        let current = tmp.appendingPathComponent("Current")
+        write(person("Backup", uid: 1, mod: 1), soup: "Backups/2026-12-07_10-00-00/Names", n: 1)
+        let m = AppModel(); m.currentFolder = current
+        m.loadSaved(); XCTAssertEqual(m.contacts.count, 1)
+        m.wipeKept(); XCTAssertTrue(m.contacts.isEmpty)
+        let next = AppModel(); next.currentFolder = current; next.loadSaved()
+        XCTAssertTrue(next.contacts.isEmpty)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: tmp.appendingPathComponent("Backups/2026-12-07_10-00-00/Names/entry-0001.nsof").path))
+    }
+
     func testListIdsStayUniqueWhenUniqueIDRepeatsAcrossEntries() {
         write(person("A", uid: 7, mod: 1), soup: "Names", n: 1)
         write(person("B", uid: 7, mod: 2), soup: "Names", n: 2)   // same _uniqueID as in another store
