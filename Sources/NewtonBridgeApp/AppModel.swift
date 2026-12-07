@@ -115,7 +115,8 @@ final class AppModel: ObservableObject {
     /// Reads only what an unfinished full backup is missing, into the same folder.
     func continueBackup() {
         guard !state.isBusy, let report = backupReport, !report.isComplete, let folder = lastBackupFolder else { return }
-        let serial = hardware?.serialHex
+        // Without the serial number there is no way to tell that this is the same Newton.
+        guard let serial = hardware?.serialHex else { errorMessage = "This backup does not say which Newton it came from. Make a new full backup."; return }
         readStart = nil; lastReadSeconds = nil; loadedFromBackup = false; errorMessage = nil
         log = []; entryCounters = [:]; writeFailures = []; fullBackup = true; resuming = true
         // Soups of a card can only be read with the card slot on.
@@ -309,7 +310,8 @@ final class AppModel: ObservableObject {
         if let error {
             state = .failed; statusDetail = error.localizedDescription; errorMessage = error.localizedDescription
         } else {
-            state = .done; statusDetail = "Read complete"; lastReadDate = Date()
+            state = .done; lastReadDate = Date()
+            statusDetail = fullBackup && backupReport?.isComplete != true ? "Backup finished but is incomplete: see the list below." : "Read complete"
             lastReadSeconds = readStart.map { Date().timeIntervalSince($0) }
             // Automatic clock check on every read: re-evaluate against the Mac clock at the end of the sync.
             for (soup, c) in latestCreated.sorted(by: { $0.key < $1.key }) {

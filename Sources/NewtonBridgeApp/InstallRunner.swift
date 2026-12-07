@@ -37,7 +37,8 @@ final class InstallRunner {
         let session = DockSession()
         let installer = PackageInstaller(package: package)
         var hardware: DeviceHardware?
-        var started = false
+        var started = false, sending = false
+        var allSent: Date?
         var result: Result<Void, RunnerError>?
         var lastAck = Date(), lastProgress = Date(), acked = 0
         let waitUntil = Date().addingTimeInterval(300)
@@ -56,6 +57,11 @@ final class InstallRunner {
                 try send(session.retransmitFrames()); lastAck = Date()
             }
             if started, Date().timeIntervalSince(lastProgress) > 90 { throw RunnerError("The Newton stopped responding. " + unknown) }
+            // Keep-alives count as traffic, so also limit the wait for the answer once the whole package has arrived.
+            if sending, !session.hasPendingOutput {
+                if let t = allSent { if Date().timeIntervalSince(t) > 120 { throw RunnerError("No answer after sending the package. " + unknown) } }
+                else { allSent = Date() }
+            }
             if bytes.isEmpty { continue }
             lastProgress = Date()
             let out = session.receive(bytes)
@@ -81,7 +87,7 @@ final class InstallRunner {
                     for ev in r.events {
                         switch ev {
                         case .requested: break
-                        case .loading: status(.installing, "Sending the package. Leave the Newton connected…")
+                        case .loading: sending = true; status(.installing, "Sending the package. Leave the Newton connected…")
                         case .installed: result = .success(())
                         case .failed(let m): result = .failure(RunnerError(m))
                         }

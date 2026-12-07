@@ -138,7 +138,8 @@ struct ConnectionView: View {
             }
             Section {
                 HStack {
-                    if model.state.isBusy { Button("Cancel") { model.cancel() } }
+                    if model.state == .installing { Text("Installing: cannot be interrupted.") }
+                    else if model.state.isBusy { Button("Cancel") { model.cancel() } }
                     else { Button("Read from Newton") { model.connectAndRead() }.buttonStyle(.borderedProminent) }
                 }
             }
