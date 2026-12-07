@@ -3,7 +3,6 @@ import NewtonCore
 
 struct DashboardView: View {
     @EnvironmentObject var model: AppModel
-    @State private var writingNote = false
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 20) {
@@ -27,9 +26,6 @@ struct DashboardView: View {
                                 Button("Full backup") { model.connectAndRead(fullBackup: true) }
                                     .help("Saves every soup, including packages and system data. Read-only; can take several minutes.")
                                 Spacer()
-                                Button("New note…") { writingNote = true }.help("Adds a new note on the Newton")
-                                Button("Install package…") { model.chooseAndInstallPackage() }
-                                    .help("Writes a .pkg to the Newton, after a confirmation")
                                 Button("Load backup…") { model.chooseBackup() }
                                 Button("Export all…") { model.exportAll() }
                                     .disabled(model.contacts.isEmpty && model.appointments.isEmpty && model.todos.isEmpty && model.notes.isEmpty && model.documents.isEmpty && model.backupSources.count < 2)
@@ -54,7 +50,7 @@ struct DashboardView: View {
                 }
                 GroupBox("About this app") {
                     VStack(alignment: .leading, spacing: 6) {
-                        Label("Reading and backup never change the Newton. Only ‘New note…’ and ‘Install package…’ write to it, when you ask. Nothing is ever deleted.", systemImage: "lock.shield")
+                        Label("Reading and backup never change the Newton. Only ‘New note…’ (Notes) and ‘Install package…’ (Storage) write to it, when you ask. Nothing is ever deleted.", systemImage: "lock.shield")
                         Text("Not done yet: NewtWorks and other compressed data, handwriting, restore, setting the Newton's clock, removing packages.")
                             .font(.callout).foregroundStyle(.secondary)
                     }.frame(maxWidth: .infinity, alignment: .leading).padding(4)
@@ -81,7 +77,30 @@ struct DashboardView: View {
             }.padding(24)
         }
         .navigationTitle("Dashboard")
-        .sheet(isPresented: $writingNote) { NewNoteSheet() }
+    }
+}
+
+/// Toolbar buttons that write to the Newton, each on the screen it belongs to. Progress shows in the sidebar status.
+struct NewNoteAction: ViewModifier {
+    @EnvironmentObject var model: AppModel
+    @State private var writing = false
+    func body(content: Content) -> some View {
+        content
+            .toolbar {
+                Button { writing = true } label: { Label("New note…", systemImage: "square.and.pencil") }
+                    .labelStyle(.titleAndIcon).disabled(model.state.isBusy).help("Adds a new note on the Newton")
+            }
+            .sheet(isPresented: $writing) { NewNoteSheet() }
+    }
+}
+
+struct InstallPackageAction: ViewModifier {
+    @EnvironmentObject var model: AppModel
+    func body(content: Content) -> some View {
+        content.toolbar {
+            Button { model.chooseAndInstallPackage() } label: { Label("Install package…", systemImage: "shippingbox") }
+                .labelStyle(.titleAndIcon).disabled(model.state.isBusy).help("Writes a .pkg to the Newton, after a confirmation")
+        }
     }
 }
 

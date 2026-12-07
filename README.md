@@ -36,7 +36,7 @@ decoder is incomplete.
 
 ## Safety
 
-- Reading and backup are read-only. There are two writes: **New note…** (adds one note; needs a recent full backup of that Newton) and installing a package, with the app's **Install package…** (confirmation plus recent full backup of that Newton) or the CLI `install` command (`--yes-install --backup-done`).
+- Reading and backup are read-only. There are two writes: **New note…** (on the Notes screen; adds one note; needs a recent full backup of that Newton) and installing a package, with the app's **Install package…** (confirmation plus recent full backup of that Newton) or the CLI `install` command (`--yes-install --backup-done`).
 - Read-only: only `gsto`, `ssto`, `gets`, `ssou`, `snds` queries are used, plus the handshake and `opdn`/`disc`.
   No add/delete/empty commands exist in the code (`DockExplorer`).
 - Packets are validated (CRC-16, framing, lengths); bad frames are dropped and logged.
