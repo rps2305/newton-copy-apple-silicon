@@ -2,7 +2,7 @@ import Foundation
 import SwiftUI
 
 enum ConnectionState: Equatable {
-    case idle, preparingAdapter, waitingForNewton, connected, reading, done, failed
+    case idle, preparingAdapter, waitingForNewton, connected, reading, installing, done, failed
 
     var label: String {
         switch self {
@@ -11,15 +11,17 @@ enum ConnectionState: Equatable {
         case .waitingForNewton: return "Waiting for Newton"
         case .connected: return "Connected"
         case .reading: return "Reading (read-only)…"
+        case .installing: return "Installing (writes to the Newton)…"
         case .done: return "Finished"
         case .failed: return "Failed"
         }
     }
-    var isBusy: Bool { [.preparingAdapter, .waitingForNewton, .connected, .reading].contains(self) }
+    var isBusy: Bool { [.preparingAdapter, .waitingForNewton, .connected, .reading, .installing].contains(self) }
     var color: Color {
         switch self {
         case .connected, .reading, .done: return .green
         case .failed: return .red
+        case .installing: return .orange
         case .waitingForNewton, .preparingAdapter: return .orange
         case .idle: return .secondary
         }

@@ -26,7 +26,7 @@ the automated tests use frames captured from a real Newton and a scripted Newton
 | Other soups (Calls, Cities, Prefs, …) | optional raw save in Settings, not decoded |
 | Device model/ROM/RAM (Device Information) | works (verified against the Newton's Gestalt screen) |
 | Full backup: every soup, including Packages and System, with a report (`backup-report.json`) | verified on hardware: 30 internal and 50 card soups; the Newton can run out of memory partway (Continue backup not verified on hardware); card only if enabled in Settings; no restore |
-| Package install | CLI only, explicit flags (`newtonbridge install`); verified with a small package and with system patch 712000 |
+| Package install (**writes**) | CLI `install` verified with a small package and system patch 712000; app button **Install package…** (needs a complete full backup from the last 7 days) **not yet run on hardware** |
 | Writing to the Newton from the app, backup/restore, set date/time | **not implemented** |
 
 Every entry is first saved byte-for-byte as `.nsof` under
@@ -35,7 +35,7 @@ decoder is incomplete.
 
 ## Safety
 
-- The app is read-only. The only write path is the CLI `install` command (`PackageInstaller`), which needs `--yes-install --backup-done`.
+- Reading and backup are read-only. The only write is installing a package: the app's **Install package…** (confirmation plus recent full backup of that Newton) or the CLI `install` command (`--yes-install --backup-done`).
 - Read-only: only `gsto`, `ssto`, `gets`, `ssou`, `snds` queries are used, plus the handshake and `opdn`/`disc`.
   No add/delete/empty commands exist in the code (`DockExplorer`).
 - Packets are validated (CRC-16, framing, lengths); bad frames are dropped and logged.
@@ -47,7 +47,7 @@ decoder is incomplete.
 - `Sources/KeyspanTransport` – libusb user-space driver for the Keyspan USA-28X (macOS has no driver for it).
 - `Sources/newtonbridge` – command-line tool.
 - `Sources/NewtonBridgeApp` – SwiftUI app.
-- `Tests/NewtonCoreTests`, `Tests/NewtonBridgeAppTests` – 35 core + 13 app-layer tests.
+- `Tests/NewtonCoreTests`, `Tests/NewtonBridgeAppTests` – 35 core + 14 app-layer tests.
 - `tools/` – the C proof-of-concept programs used for first bring-up.
 - `docs/` – [INSTALL](docs/INSTALL.md), [ARCHITECTURE](docs/ARCHITECTURE.md), [PROTOCOL](docs/PROTOCOL.md), [HARDWARE-REPORT](docs/HARDWARE-REPORT.md).
 

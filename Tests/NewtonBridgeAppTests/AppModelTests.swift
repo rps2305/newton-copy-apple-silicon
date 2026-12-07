@@ -53,6 +53,19 @@ final class AppModelTests: XCTestCase {
         XCTAssertEqual(m.contacts.map(\.displayName), ["Copy X"])
     }
 
+    func testInstallNeedsARecentCompleteBackupWithKnownSerial() throws {
+        let dir = tmp.appendingPathComponent("b1"); try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let hex = "164e402d010000001000300000020002000080000" + "00e4000000001e000000140000000010000000101a6ab8d000000640000006400000004000000030000000001a6ab8d0000000b"
+        try JSONSerialization.data(withJSONObject: ["infoHex": hex]).write(to: dir.appendingPathComponent("device-info.json"))
+        var r = BackupReport(); r.plan(["Internal": ["Names"]], cardsIncluded: false)
+        func save() throws { try JSONEncoder().encode(r).write(to: dir.appendingPathComponent("backup-report.json")) }
+        try save()
+        XCTAssertTrue(AppModel.backedUpSerials(in: tmp).isEmpty, "incomplete")
+        r.start(store: "Internal", soup: "Names"); r.finishCurrent(); try save()
+        XCTAssertEqual(AppModel.backedUpSerials(in: tmp).count, 1)
+        XCTAssertTrue(AppModel.backedUpSerials(in: tmp, now: Date().addingTimeInterval(8 * 86_400)).isEmpty, "too old")
+    }
+
     func testListIdsStayUniqueWhenUniqueIDRepeatsAcrossEntries() {
         write(person("A", uid: 7, mod: 1), soup: "Names", n: 1)
         write(person("B", uid: 7, mod: 2), soup: "Names", n: 2)   // same _uniqueID as in another store

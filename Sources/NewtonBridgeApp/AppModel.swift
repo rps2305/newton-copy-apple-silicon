@@ -140,7 +140,63 @@ final class AppModel: ObservableObject {
         runner.start(baud: UInt32(baud), firmwarePath: firmwarePath, readSoups: soupsToRead, includeCard: includeCard, saveOtherSoups: saveOtherSoups && !quick, fullBackup: fullBackup, resume: resume, expectedSerial: expectedSerial, callbacks: cb)
     }
 
-    func cancel() { runner?.cancel() }
+    func cancel() { runner?.cancel(); installRunner?.cancel() }
+    private var installRunner: InstallRunner?
+
+    /// Serial numbers of the Newtons that have a complete full backup no older than `days`.
+    static func backedUpSerials(in backups: URL, now: Date = Date(), days: Int = 7) -> Set<String> {
+        let fm = FileManager.default
+        var out = Set<String>()
+        for name in (try? fm.contentsOfDirectory(atPath: backups.path)) ?? [] {
+            let dir = backups.appendingPathComponent(name)
+            let report = dir.appendingPathComponent("backup-report.json")
+            guard let data = fm.contents(atPath: report.path),
+                  let r = try? JSONDecoder().decode(BackupReport.self, from: data), r.isComplete,
+                  let date = (try? fm.attributesOfItem(atPath: report.path))?[.modificationDate] as? Date,
+                  now.timeIntervalSince(date) < Double(days) * 86_400,
+                  let hw = hardware(inBackup: dir) else { continue }
+            out.insert(hw.serialHex)
+        }
+        return out
+    }
+
+    private static func hardware(inBackup folder: URL) -> DeviceHardware? {
+        guard let d = FileManager.default.contents(atPath: folder.appendingPathComponent("device-info.json").path),
+              let j = try? JSONSerialization.jsonObject(with: d) as? [String: Any], let hex = j["infoHex"] as? String else { return nil }
+        let bytes = stride(from: 0, to: hex.count - 1, by: 2).compactMap { i -> UInt8? in
+            let s = hex.index(hex.startIndex, offsetBy: i); return UInt8(hex[s..<hex.index(s, offsetBy: 2)], radix: 16) }
+        return DeviceHardware(info: Data(bytes))
+    }
+
+    /// Asks for a package, checks it, asks to confirm, then writes it to the Newton.
+    func chooseAndInstallPackage() {
+        guard !state.isBusy else { return }
+        let panel = NSOpenPanel(); panel.canChooseDirectories = false; panel.prompt = "Choose package"
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        guard let data = try? Data(contentsOf: url) else { errorMessage = "Cannot read \(url.lastPathComponent)."; return }
+        if let why = PackageInstaller.validate(data) { errorMessage = "Not installed: \(why)."; return }
+        let backups = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("NewtonBridge/Backups")
+        let serials = Self.backedUpSerials(in: backups)
+        guard !serials.isEmpty else { errorMessage = "Make a full backup first: installing needs a complete one from the last 7 days."; return }
+        let alert = NSAlert()
+        alert.alertStyle = .warning
+        alert.messageText = "Install \(url.lastPathComponent) on the Newton?"
+        alert.informativeText = "\(data.count) bytes. This writes to the Newton. NewtonBridge cannot check that the package is safe or made for your model, cannot remove it, and cannot restore a backup. Do not use this for system patches unless their author confirms your model."
+        alert.addButton(withTitle: "Cancel")
+        alert.addButton(withTitle: "Install")
+        guard alert.runModal() == .alertSecondButtonReturn else { return }
+        errorMessage = nil
+        let installer = InstallRunner()
+        installRunner = installer
+        state = .preparingAdapter
+        installer.start(package: data, allowedSerials: serials, baud: UInt32(baud), firmwarePath: firmwarePath,
+            status: { [weak self] s, d in DispatchQueue.main.async { self?.state = s; self?.statusDetail = d } },
+            finished: { [weak self] err in DispatchQueue.main.async {
+                self?.installRunner = nil
+                if let err { self?.state = .failed; self?.statusDetail = err.localizedDescription; self?.errorMessage = err.localizedDescription }
+                else { self?.state = .done; self?.statusDetail = "The Newton reports the package as installed. Follow any prompts on it." }
+            } })
+    }
 
     private func setHardware(_ h: DeviceHardware) {
         hardware = h

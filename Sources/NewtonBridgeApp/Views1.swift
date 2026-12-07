@@ -17,7 +17,7 @@ struct DashboardView: View {
                                 Text(model.statusDetail).foregroundStyle(.secondary).font(.callout)
                             }
                             Spacer()
-                            if model.state.isBusy { Button("Cancel") { model.cancel() } }
+                            if model.state.isBusy && model.state != .installing { Button("Cancel") { model.cancel() } }
                         }
                         if !model.state.isBusy {
                             HStack(spacing: 10) {
@@ -26,6 +26,8 @@ struct DashboardView: View {
                                 Button("Full backup") { model.connectAndRead(fullBackup: true) }
                                     .help("Saves every soup, including packages and system data. Read-only; can take several minutes.")
                                 Spacer()
+                                Button("Install package…") { model.chooseAndInstallPackage() }
+                                    .help("Writes a .pkg to the Newton, after a confirmation")
                                 Button("Load backup…") { model.chooseBackup() }
                                 Button("Export all…") { model.exportAll() }
                                     .disabled(model.contacts.isEmpty && model.appointments.isEmpty && model.todos.isEmpty && model.notes.isEmpty)
@@ -50,8 +52,8 @@ struct DashboardView: View {
                 }
                 GroupBox("About this app") {
                     VStack(alignment: .leading, spacing: 6) {
-                        Label("Read-only: the app only reads from the Newton and never changes or deletes anything on it.", systemImage: "lock.shield")
-                        Text("Not done yet: NewtWorks and other compressed data, handwriting, restore, setting the Newton's clock. Installing a package exists only as an explicit command-line option (see the README).")
+                        Label("Reading and backup never change the Newton. Only ‘Install package…’ writes to it, after you confirm. Nothing is ever deleted.", systemImage: "lock.shield")
+                        Text("Not done yet: NewtWorks and other compressed data, handwriting, restore, setting the Newton's clock, removing packages.")
                             .font(.callout).foregroundStyle(.secondary)
                     }.frame(maxWidth: .infinity, alignment: .leading).padding(4)
                 }
