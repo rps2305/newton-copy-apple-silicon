@@ -208,7 +208,7 @@ struct StorageView: View {
                                 .font(.caption).foregroundStyle(.secondary)
                         }.padding(.vertical, 4)
                         ForEach(model.soups[s.name] ?? [], id: \.self) { name in
-                            Label(model.savedCounts[name].map { "\(name) · \($0) saved" } ?? name, systemImage: "cylinder")
+                            Label(model.savedCounts[s.name == "Internal" ? name : "\(s.name)/\(name)"].map { "\(name) · \($0) saved" } ?? name, systemImage: "cylinder")
                         }
                     }
                 }

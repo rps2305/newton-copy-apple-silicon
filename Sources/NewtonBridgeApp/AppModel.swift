@@ -97,7 +97,7 @@ final class AppModel: ObservableObject {
     @AppStorage("firmwarePath") var firmwarePath = ""
 
     private var runner: SessionRunner?
-    private var runFolder: URL?
+    var runFolder: URL?
     private var entryCounters: [String: Int] = [:]
 
     /// `quick` reads only Names, Calendar and To Do List (notes are the slowest part); otherwise the Settings selection is used.
@@ -210,9 +210,9 @@ final class AppModel: ObservableObject {
     func addEntry(store: String = "Internal", soup: String, value: NSOFValue, raw: Data) {
         // Preserve the original bytes first.
         if let folder = runFolder {
-            // A full backup keeps each store apart: Internal at the top (where "Load backup…" looks), others in their own folder.
+            // Each store is kept apart: Internal at the top (where "Load backup…" looks), others in their own folder.
             func safe(_ s: String) -> String { s.replacingOccurrences(of: "/", with: "_") }
-            let other = fullBackup && store != "Internal"
+            let other = store != "Internal"
             let dir = folder.appendingPathComponent(other ? "store-\(safe(store))/\(safe(soup))" : safe(soup))
             let key = other ? "\(store)/\(soup)" : soup
             let n = (entryCounters[key] ?? 0) + 1

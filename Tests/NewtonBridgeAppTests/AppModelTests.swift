@@ -116,6 +116,15 @@ final class AppModelLiveEntryPathTests: XCTestCase {
         m.addEntry(soup: "Names", value: .null, raw: Data([1, 2, 3]))
         XCTAssertEqual(m.undecodableEntries, 2)
     }
+    func testStoresAreSavedApartInANormalRead() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("nb-stores-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let m = AppModel(); m.runFolder = dir
+        m.addEntry(store: "Internal", soup: "Names", value: .null, raw: Data([1]))
+        m.addEntry(store: "20Mb Card", soup: "Names", value: .null, raw: Data([2]))
+        XCTAssertEqual(try Data(contentsOf: dir.appendingPathComponent("Names/entry-0001.nsof")), Data([1]))
+        XCTAssertEqual(try Data(contentsOf: dir.appendingPathComponent("store-20Mb Card/Names/entry-0001.nsof")), Data([2]))
+    }
     func testDecodedEntryDoesNotCount() {
         let m = AppModel()
         m.addEntry(soup: "Calls", value: .frame([("x", .int(1))]), raw: Data())
