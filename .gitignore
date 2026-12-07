@@ -1,0 +1,11 @@
+.DS_Store
+.build/
+dist/
+logs/
+export/
+downloads/
+firmware/
+*.fw
+*.pkg
+tools/*
+!tools/*.c

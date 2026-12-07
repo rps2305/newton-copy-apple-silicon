@@ -1,0 +1,149 @@
+import XCTest
+import NewtonCore
+@testable import NewtonBridgeApp
+
+/// Tests of the app's model layer (what the SwiftUI views show). Fixtures are built here with the NSOF encoder (not captured from a Newton);
+/// time stamps are Newton minutes since 1904.
+@MainActor
+final class AppModelTests: XCTestCase {
+    private var tmp: URL!
+
+    override func setUp() {
+        tmp = FileManager.default.temporaryDirectory.appendingPathComponent("nb-tests-\(UUID().uuidString)")
+        try? FileManager.default.createDirectory(at: tmp, withIntermediateDirectories: true)
+        UserDefaults.standard.removeObject(forKey: "clockYearOffset")
+    }
+    override func tearDown() { try? FileManager.default.removeItem(at: tmp); UserDefaults.standard.removeObject(forKey: "clockYearOffset") }
+
+    private func minutes(_ y: Int, _ mo: Int, _ d: Int, _ h: Int = 12, _ mi: Int = 0) -> Int {
+        var c = Calendar(identifier: .gregorian); c.timeZone = TimeZone(identifier: "UTC")!
+        let date = c.date(from: DateComponents(year: y, month: mo, day: d, hour: h, minute: mi))!
+        let epoch = c.date(from: DateComponents(year: 1904, month: 1, day: 1))!
+        return Int(date.timeIntervalSince(epoch) / 60)
+    }
+    private func write(_ v: NSOFValue, soup: String, n: Int) {
+        let dir = tmp.appendingPathComponent(soup); try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        try! NSOFEncoder.encode(v).write(to: dir.appendingPathComponent(String(format: "entry-%04d.nsof", n)))
+    }
+    private func person(_ first: String, uid: Int, mod: Int) -> NSOFValue {
+        .frame([("class", .symbol("person")), ("name", .frame([("first", .string(first)), ("last", .string("X"))])),
+                ("_uniqueID", .int(uid)), ("_modTime", .int(mod))])
+    }
+
+    func testLoadBackupFillsListsAndMarksNotFromNewton() {
+        write(person("Ann", uid: 1, mod: minutes(2009, 12, 6)), soup: "Names", n: 1)
+        write(.frame([("mtgStartDate", .int(minutes(2009, 12, 7))), ("mtgText", .string("Lunch")), ("_uniqueID", .int(5)), ("_modTime", .int(minutes(2009, 12, 1)))]), soup: "Calendar", n: 1)
+        let m = AppModel(); m.loadBackup(tmp)
+        XCTAssertEqual(m.contacts.count, 1); XCTAssertEqual(m.contacts.first?.displayName, "Ann X")
+        XCTAssertEqual(m.appointments.first?.title, "Lunch")
+        XCTAssertTrue(m.statusDetail.contains("not from a Newton"))
+        XCTAssertNil(m.lastReadSeconds)
+    }
+
+    func testListIdsStayUniqueWhenUniqueIDRepeatsAcrossEntries() {
+        write(person("A", uid: 7, mod: 1), soup: "Names", n: 1)
+        write(person("B", uid: 7, mod: 2), soup: "Names", n: 2)   // same _uniqueID as in another store
+        let m = AppModel(); m.loadBackup(tmp)
+        XCTAssertEqual(m.contacts.count, 2)
+        XCTAssertEqual(Set(m.contacts.map { $0.id }).count, 2)
+    }
+
+    func testLatestCreatedIsHighestUniqueIDNotNewestTimeStamp() {
+        write(person("Old", uid: 3, mod: minutes(2008, 1, 1)), soup: "Names", n: 1)
+        write(person("New", uid: 11, mod: minutes(1993, 12, 6, 21, 29)), soup: "Names", n: 2)   // created last, clock was behind
+        let m = AppModel(); m.loadBackup(tmp)
+        XCTAssertEqual(m.latestCreated["Names"]?.newestMinutes, minutes(1993, 12, 6, 21, 29))
+        XCTAssertEqual(m.clockCheck?.newestMinutes, minutes(2008, 1, 1), "newest overall is the 2008 stamp")
+    }
+
+    func testYearOffsetIsUsedForTheComparison() {
+        UserDefaults.standard.set(33, forKey: "clockYearOffset")
+        let now = Date()
+        var c = Calendar(identifier: .gregorian); c.timeZone = .current
+        let comps = c.dateComponents([.month, .day, .hour, .minute], from: now)
+        write(person("Fresh", uid: 1, mod: minutes(Calendar.current.component(.year, from: now) - 33, comps.month!, comps.day!, comps.hour!, comps.minute!)), soup: "Names", n: 1)
+        let m = AppModel(); XCTAssertEqual(m.clockYearOffset, 33)
+        m.loadBackup(tmp)
+        let age = m.latestCreated["Names"]?.ageSeconds ?? .max
+        XCTAssertLessThan(abs(age), 3600 * 2, "a stamp of 'now minus 33 years' agrees with offset 33 (allowing for DST/zone)")
+    }
+
+    func testUndecodableEntryIsCountedOnce() {
+        let dir = tmp.appendingPathComponent("Calls"); try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        try! Data([0xff, 0xff, 0xff]).write(to: dir.appendingPathComponent("entry-0001.nsof"))
+        let names = tmp.appendingPathComponent("Names"); try? FileManager.default.createDirectory(at: names, withIntermediateDirectories: true)
+        try! Data([0xff, 0xff, 0xff]).write(to: names.appendingPathComponent("entry-0001.nsof"))
+        let m = AppModel(); m.loadBackup(tmp)
+        XCTAssertEqual(m.undecodableEntries, 1, "only the Names entry is loaded by loadBackup; it must count once")
+        XCTAssertTrue(m.contacts.isEmpty)
+    }
+
+    func testConnectionStateBusyAndLabels() {
+        XCTAssertTrue(ConnectionState.waitingForNewton.isBusy); XCTAssertTrue(ConnectionState.reading.isBusy)
+        XCTAssertFalse(ConnectionState.done.isBusy); XCTAssertFalse(ConnectionState.failed.isBusy)
+        XCTAssertEqual(ConnectionState.reading.label, "Reading (read-only)…")
+    }
+
+    func testSelectedSoupsFollowsSettings() {
+        let m = AppModel()
+        let saved = (m.readNames, m.readCalendar, m.readTodo, m.readNotes)
+        defer { (m.readNames, m.readCalendar, m.readTodo, m.readNotes) = saved }
+        m.readNames = true; m.readCalendar = false; m.readTodo = true; m.readNotes = false
+        XCTAssertEqual(m.selectedSoups, ["Names", "To Do List"])
+    }
+}
+
+@MainActor
+final class AppModelLiveEntryPathTests: XCTestCase {
+    /// The path used while reading from a Newton (SessionRunner -> addEntry), including soups that the app does not decode.
+    func testUndecodableEntryInAnUndecodedSoupCountsOnce() {
+        let m = AppModel()
+        m.addEntry(soup: "Calls", value: .null, raw: Data([1, 2, 3]))
+        XCTAssertEqual(m.undecodableEntries, 1)
+        m.addEntry(soup: "Names", value: .null, raw: Data([1, 2, 3]))
+        XCTAssertEqual(m.undecodableEntries, 2)
+    }
+    func testDecodedEntryDoesNotCount() {
+        let m = AppModel()
+        m.addEntry(soup: "Calls", value: .frame([("x", .int(1))]), raw: Data())
+        XCTAssertEqual(m.undecodableEntries, 0)
+    }
+}
+
+@MainActor
+final class DeviceInfoBackupTests: XCTestCase {
+    func testHardwareIsRestoredFromBackupFile() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("nb-dev-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        // Info block captured from a real Newton (MessagePad 2000/2100 type), see DeviceHardwareTests in the core tests.
+        let hex = "164e402d010000001000300000020002000080000 00e4000000001e00000014000000001000000010 1a6ab8d00000064000000640000000400000003000000000 1a6ab8d0000000b".replacingOccurrences(of: " ", with: "")
+        try JSONSerialization.data(withJSONObject: ["infoHex": hex]).write(to: dir.appendingPathComponent("device-info.json"))
+        let m = AppModel(); m.loadBackup(dir)
+        XCTAssertEqual(m.hardware?.machineType, 0x10003000)
+        XCTAssertEqual(m.hardware?.screenHeight, 480)
+        XCTAssertEqual(m.hardware?.rawInfo.count, 72)
+    }
+}
+
+@MainActor
+final class PackageListTests: XCTestCase {
+    /// Frame shape taken from a real "Packages" entry: pkgRef (type 12) + packageName + _tagList + _uniqueID + _modTime.
+    func testReadPackagesFromRealShape() throws {
+        func sym(_ s: String) -> [UInt8] { [7, UInt8(s.count)] + Array(s.utf8) }
+        var b: [UInt8] = [2, 6, 5]
+        for k in ["pkgRef", "packageName", "_tagList", "_uniqueID", "_modTime"] { b += sym(k) }
+        let l = 10, k = 20
+        b += [12]; b += sym("package"); b += [1, 0, 0, 0, UInt8(l), 0, 0, 0, UInt8(k)]
+        b += [UInt8](repeating: 0xAB, count: l + k + 8)
+        var name: [UInt8] = []
+        for u in "Test Pkg".utf16 { name += [UInt8(u >> 8), UInt8(u & 0xFF)] }
+        name += [0, 0]
+        b += [8, UInt8(name.count)]; b += name
+        b += [5, 0, 10, 0, 0x40, 0, 0x40]
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("pk-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        try Data(b).write(to: dir.appendingPathComponent("entry-0001.nsof"))
+        XCTAssertEqual(AppModel.readPackages(in: dir).map(\.name), ["Test Pkg"])
+    }
+}

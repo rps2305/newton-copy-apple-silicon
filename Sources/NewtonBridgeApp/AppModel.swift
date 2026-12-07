@@ -1,0 +1,314 @@
+import Foundation
+import SwiftUI
+import AppKit
+import NewtonCore
+
+@MainActor
+final class AppModel: ObservableObject {
+    @Published var state: ConnectionState = .idle
+    @Published var statusDetail = "Ready. Press ‘Read from Newton’."
+    @Published var owner: String?
+    @Published var dockProtocolVersion: Int?
+    @Published var stores: [StoreInfo] = []
+    @Published var soups: [String: [String]] = [:]
+    @Published var contacts: [Contact] = []
+    @Published var appointments: [CalendarItem] = []
+    @Published var todos: [TodoItem] = []
+    @Published var notes: [NewtonNote] = []
+    @Published var log: [LogEntry] = []
+    @Published var undecodableEntries = 0
+    @Published var lastReadDate: Date?
+    @Published var lastBackupFolder: URL?
+    @Published var errorMessage: String?
+
+    @AppStorage("baud") var baud = 38400
+    /// Years the Newton clock is set behind the Mac (Newton OS 2.x cannot be set to recent years). Only affects the comparison.
+    @AppStorage("clockYearOffset") var clockYearOffset = 0
+    @AppStorage("includeCard") var includeCard = false
+    @AppStorage("readNames") var readNames = true
+    @AppStorage("readCalendar") var readCalendar = true
+    @AppStorage("readTodo") var readTodo = true
+    @AppStorage("readNotes") var readNotes = true
+    /// Also save every other soup (Calls, Cities, Prefs, …) as raw NSOF in the backup. Read-only; not decoded.
+    @AppStorage("saveOtherSoups") var saveOtherSoups = false
+    @Published var savedCounts: [String: Int] = [:]
+    @Published var backupReport: BackupReport?
+    private var fullBackup = false
+    private var resuming = false
+    private var writeFailures: [(store: String, soup: String)] = []
+    /// Packages (apps, extensions, patches) found in a loaded backup's Packages folder.
+    @Published var installedPackages: [InstalledPackage] = []
+
+    struct InstalledPackage: Identifiable, Equatable {
+        let id: Int; let name: String; let size: Int
+    }
+
+    /// Reads the package names from saved `Packages` soup entries. Reads only; nothing is decompressed.
+    static func readPackages(in dir: URL) -> [InstalledPackage] {
+        let fm = FileManager.default
+        let files = ((try? fm.contentsOfDirectory(atPath: dir.path)) ?? []).filter { $0.hasSuffix(".nsof") }.sorted()
+        var out: [InstalledPackage] = []
+        for f in files {
+            guard let raw = fm.contents(atPath: dir.appendingPathComponent(f).path),
+                  let v = try? NSOFDecoder.decode(raw), let name = v["packageName"]?.textValue else { continue }
+            // Only real package entries; AutoEntry/FormEntry frames share the name but carry no package data.
+            guard case .binary(let d, _)? = v["pkgRef"] else { continue }
+            let size = d.count
+            out.append(InstalledPackage(id: out.count, name: name, size: size))
+        }
+        return out.sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
+    }
+    @Published var lastReadSeconds: Double?
+    @Published var clockCheck: ClockCheck?
+    /// Per soup: the most recently created entry (highest _uniqueID) and its time stamp. A new item's _modTime is the Newton's clock at creation.
+    @Published var hardware: DeviceHardware?
+    /// True while the lists come from a backup folder on disk instead of a live read.
+    @Published var loadedFromBackup = false
+    @Published var latestCreated: [String: ClockCheck] = [:]
+    var latestCreatedID: [String: Int] = [:]
+    private var readStart: Date?
+    var selectedSoups: [String] {
+        [(readNames, "Names"), (readCalendar, "Calendar"), (readTodo, "To Do List"), (readNotes, "Notes")].filter { $0.0 }.map { $0.1 }
+    }
+    @AppStorage("firmwarePath") var firmwarePath = ""
+
+    private var runner: SessionRunner?
+    private var runFolder: URL?
+    private var entryCounters: [String: Int] = [:]
+
+    /// `quick` reads only Names, Calendar and To Do List (notes are the slowest part); otherwise the Settings selection is used.
+    func connectAndRead(quick: Bool = false, fullBackup: Bool = false) {
+        guard !state.isBusy else { return }
+        let soupsToRead = quick ? ["Names", "Calendar", "To Do List"] : selectedSoups
+        readStart = nil; lastReadSeconds = nil; loadedFromBackup = false
+        resetResults()
+        self.fullBackup = fullBackup
+        errorMessage = nil
+        start(folder: makeRunFolder(), soups: soupsToRead, quick: quick, includeCard: includeCard)
+    }
+
+    /// Reads only what an unfinished full backup is missing, into the same folder.
+    func continueBackup() {
+        guard !state.isBusy, let report = backupReport, !report.isComplete, let folder = lastBackupFolder else { return }
+        let serial = hardware?.serialHex
+        readStart = nil; lastReadSeconds = nil; loadedFromBackup = false; errorMessage = nil
+        log = []; entryCounters = [:]; writeFailures = []; fullBackup = true; resuming = true
+        // Soups of a card can only be read with the card slot on.
+        start(folder: folder, soups: [], quick: false, includeCard: includeCard || report.soups.contains { $0.store != "Internal" },
+              resume: report, expectedSerial: serial)
+    }
+
+    private func start(folder: URL, soups soupsToRead: [String], quick: Bool, includeCard: Bool, resume: BackupReport? = nil, expectedSerial: String? = nil) {
+        runFolder = folder; lastBackupFolder = folder
+        let runner = SessionRunner()
+        self.runner = runner
+        let cb = SessionRunner.Callbacks(
+            status: { [weak self] s, d in DispatchQueue.main.async { self?.state = s; self?.statusDetail = d; if s == .reading, self?.readStart == nil { self?.readStart = Date() } } },
+            log: { [weak self] e in DispatchQueue.main.async { self?.appendLog(e) } },
+            owner: { [weak self] o, v in DispatchQueue.main.async { if let o { self?.owner = o }; if let v { self?.dockProtocolVersion = v } } },
+            hardware: { [weak self] h in DispatchQueue.main.async { self?.setHardware(h) } },
+            stores: { [weak self] s in DispatchQueue.main.async { self?.stores = s } },
+            soups: { [weak self] store, names in DispatchQueue.main.async { self?.soups[store] = names } },
+            entry: { [weak self] store, soup, v, raw in DispatchQueue.main.async { self?.addEntry(store: store, soup: soup, value: v, raw: raw) } },
+            report: { [weak self] r in DispatchQueue.main.async { self?.setReport(r) } },
+            finished: { [weak self] err in DispatchQueue.main.async { self?.finish(error: err) } })
+        runner.start(baud: UInt32(baud), firmwarePath: firmwarePath, readSoups: soupsToRead, includeCard: includeCard, saveOtherSoups: saveOtherSoups && !quick, fullBackup: fullBackup, resume: resume, expectedSerial: expectedSerial, callbacks: cb)
+    }
+
+    func cancel() { runner?.cancel() }
+
+    private func setHardware(_ h: DeviceHardware) {
+        hardware = h
+        // Keep the raw info block next to the entries so a loaded backup can show the device again.
+        if let folder = runFolder, !(resuming && FileManager.default.fileExists(atPath: folder.appendingPathComponent("device-info.json").path)) {
+            let json: [String: Any] = ["infoHex": h.rawInfo.map { String(format: "%02x", $0) }.joined(), "model": h.modelName ?? "unknown"]
+            if let d = try? JSONSerialization.data(withJSONObject: json, options: [.prettyPrinted, .sortedKeys]) { try? d.write(to: folder.appendingPathComponent("device-info.json")) }
+        }
+    }
+
+    /// Loads a previous read (folder of <soup>/entry-NNNN.nsof) from disk; no Newton needed, nothing is written.
+    func loadBackup(_ folder: URL) {
+        resetResults(); runFolder = nil; loadedFromBackup = true
+        let fm = FileManager.default
+        for soup in ["Names", "Calendar", "To Do List", "Notes"] {
+            let dir = folder.appendingPathComponent(soup)
+            let files = ((try? fm.contentsOfDirectory(atPath: dir.path)) ?? []).filter { $0.hasSuffix(".nsof") }.sorted()
+            for f in files {
+                guard let raw = fm.contents(atPath: dir.appendingPathComponent(f).path) else { continue }
+                addEntry(soup: soup, value: (try? NSOFDecoder.decode(raw)) ?? .null, raw: raw)
+            }
+        }
+        backupReport = fm.contents(atPath: folder.appendingPathComponent("backup-report.json").path)
+            .flatMap { try? JSONDecoder().decode(BackupReport.self, from: $0) }
+        installedPackages = Self.readPackages(in: folder.appendingPathComponent("Packages"))
+        if let d = fm.contents(atPath: folder.appendingPathComponent("device-info.json").path),
+           let j = try? JSONSerialization.jsonObject(with: d) as? [String: Any], let hex = j["infoHex"] as? String {
+            let bytes = stride(from: 0, to: hex.count - 1, by: 2).compactMap { i -> UInt8? in
+                let s = hex.index(hex.startIndex, offsetBy: i); return UInt8(hex[s..<hex.index(s, offsetBy: 2)], radix: 16) }
+            hardware = DeviceHardware(info: Data(bytes))
+        }
+        lastBackupFolder = folder; lastReadDate = (try? fm.attributesOfItem(atPath: folder.path)[.modificationDate]) as? Date
+        owner = owner ?? "backup"; statusDetail = "Loaded backup from disk (not from a Newton)."
+    }
+
+    func chooseBackup() {
+        let p = NSOpenPanel(); p.canChooseDirectories = true; p.canChooseFiles = false
+        p.directoryURL = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("NewtonBridge/Backups")
+        if p.runModal() == .OK, let u = p.url { loadBackup(u) }
+    }
+
+    private func resetResults() {
+        stores = []; soups = [:]; contacts = []; appointments = []; todos = []; notes = []; log = []; undecodableEntries = 0
+        entryCounters = [:]; savedCounts = [:]; installedPackages = []; hardware = nil; clockCheck = nil; latestCreated = [:]; latestCreatedID = [:]
+        backupReport = nil; fullBackup = false; resuming = false; writeFailures = []
+    }
+
+    private func setReport(_ report: BackupReport) {
+        var r = report
+        for f in writeFailures { r.writeFailed(store: f.store, soup: f.soup) }
+        backupReport = r
+        guard let folder = runFolder else { return }
+        do {
+            let e = JSONEncoder(); e.outputFormatting = [.prettyPrinted, .sortedKeys]
+            try e.encode(r).write(to: folder.appendingPathComponent("backup-report.json"))
+        } catch { errorMessage = "The backup report could not be saved: \(error.localizedDescription)" }
+    }
+
+    private func appendLog(_ e: LogEntry) {
+        log.append(e)
+        if log.count > 6000 { log.removeFirst(1000) }
+    }
+
+    func addEntry(store: String = "Internal", soup: String, value: NSOFValue, raw: Data) {
+        // Preserve the original bytes first.
+        if let folder = runFolder {
+            // A full backup keeps each store apart: Internal at the top (where "Load backup…" looks), others in their own folder.
+            func safe(_ s: String) -> String { s.replacingOccurrences(of: "/", with: "_") }
+            let other = fullBackup && store != "Internal"
+            let dir = folder.appendingPathComponent(other ? "store-\(safe(store))/\(safe(soup))" : safe(soup))
+            let key = other ? "\(store)/\(soup)" : soup
+            let n = (entryCounters[key] ?? 0) + 1
+            entryCounters[key] = n; savedCounts[key] = n
+            do {
+                // Continuing: set the interrupted attempt aside, so old and new entries are never mixed.
+                if resuming, n == 1, FileManager.default.fileExists(atPath: dir.path) {
+                    let aside = folder.appendingPathComponent("interrupted/\(UUID().uuidString.prefix(8))-\(safe(key))")
+                    try FileManager.default.createDirectory(at: aside.deletingLastPathComponent(), withIntermediateDirectories: true)
+                    try FileManager.default.moveItem(at: dir, to: aside)
+                }
+                try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+                try raw.write(to: dir.appendingPathComponent(String(format: "entry-%04d.nsof", n)))
+            } catch {
+                writeFailures.append((store, soup))
+                appendLog(LogEntry(time: log.last?.time ?? 0, kind: .error, bytes: Data(), note: "Could not save an entry of \(soup): \(error.localizedDescription)"))
+            }
+        }
+        if let id = Exporters.int(value["_uniqueID"]), let m = Exporters.int(value["_modTime"]), id > (latestCreatedID[soup] ?? -1) {
+            latestCreatedID[soup] = id; latestCreated[soup] = ClockCheck(newestMinutes: m, soup: soup, yearOffset: clockYearOffset)
+        }
+        if let m = Exporters.int(value["_modTime"]), m > (clockCheck?.newestMinutes ?? 0) { clockCheck = ClockCheck(newestMinutes: m, soup: soup, yearOffset: clockYearOffset) }
+        switch soup {
+        // _uniqueID is only unique per store/soup (internal and card can repeat it), so list ids are made unique here.
+        case "Names": if var c = Contact(value) { c.id = contacts.count; contacts.append(c) }
+        case "Calendar": if var c = CalendarItem(value) { c.id = appointments.count; appointments.append(c) }
+        case "To Do List": todos.append(contentsOf: TodoItem.items(from: value).map { var t = $0; t.id = "\(todos.count)-\(t.id)"; return t })
+        case "Notes": if var n = NewtonNote(value) { n.id = notes.count; notes.append(n) }
+        default: break   // soups the app does not decode are only kept as raw bytes
+        }
+        if case .null = value, soup != "Notes" { undecodableEntries += 1 }
+    }
+
+    private func finish(error: Error?) {
+        runner = nil
+        if let error {
+            state = .failed; statusDetail = error.localizedDescription; errorMessage = error.localizedDescription
+        } else {
+            state = .done; statusDetail = "Read complete"; lastReadDate = Date()
+            lastReadSeconds = readStart.map { Date().timeIntervalSince($0) }
+            // Automatic clock check on every read: re-evaluate against the Mac clock at the end of the sync.
+            for (soup, c) in latestCreated.sorted(by: { $0.key < $1.key }) {
+                let days = c.ageSeconds / 86_400
+                appendLog(LogEntry(time: log.last?.time ?? 0, kind: .info, bytes: Data(), note: "Clock check: latest created in \(soup): \(c.newest.formatted(newtonStyle(.abbreviated, .shortened))), \(days) days before this Mac's date"))
+            }
+            if let c = clockCheck {
+                clockCheck = ClockCheck(newestMinutes: c.newestMinutes, soup: c.soup, yearOffset: clockYearOffset)
+                appendLog(LogEntry(time: log.last?.time ?? 0, kind: .info, bytes: Data(), note: "Clock check: " + clockCheck!.verdict))
+            }
+        }
+    }
+
+    private func makeRunFolder() -> URL {
+        let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+            .appendingPathComponent("NewtonBridge/Backups", isDirectory: true)
+        let f = DateFormatter(); f.dateFormat = "yyyy-MM-dd_HH-mm-ss"
+        let dir = base.appendingPathComponent(f.string(from: Date()))
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        return dir
+    }
+
+    // MARK: Export
+
+    func exportContacts(vcard: Bool) {
+        let entries = contacts.map { $0.raw }
+        save(data: Data((vcard ? Exporters.vCards(entries) : Exporters.contactsCSV(entries)).utf8), name: vcard ? "contacts.vcf" : "contacts.csv")
+    }
+    func exportCalendar() { save(data: Data(Exporters.iCalendar(appointments.map { $0.raw }).utf8), name: "calendar.ics") }
+    func exportTodos() {
+        var md = "# To Do List\n\n"
+        for t in todos.sorted(by: { ($0.date ?? .distantPast) < ($1.date ?? .distantPast) }) {
+            md += "- [\(t.done ? "x" : " ")] \(t.text)\(t.priority > 0 ? " (priority \(t.priority))" : "")\n"
+        }
+        save(data: Data(md.utf8), name: "todo.md")
+    }
+    func exportChecklists() {
+        var md = "# Checklists\n\n"
+        for n in notes where n.hasChecklist {
+            md += "## \(n.displayTitle)\n\n"
+            for l in n.lines { md += String(repeating: "  ", count: l.level) + "- " + (l.done.map { $0 ? "[x] " : "[ ] " } ?? "") + l.text + "\n" }
+            md += "\n"
+        }
+        save(data: Data(md.utf8), name: "checklists.md")
+    }
+    /// Writes every export format into a folder the user chooses (contacts, calendar, to-dos, notes, checklists).
+    func exportAll() {
+        let p = NSOpenPanel(); p.canChooseDirectories = true; p.canChooseFiles = false; p.canCreateDirectories = true
+        p.prompt = "Export here"
+        guard p.runModal() == .OK, let dir = p.url else { return }
+        let stamp = ISO8601DateFormatter().string(from: Date()).replacingOccurrences(of: ":", with: "-")
+        let out = dir.appendingPathComponent("NewtonBridge-export-\(stamp)")
+        do {
+            try FileManager.default.createDirectory(at: out, withIntermediateDirectories: true)
+            let contactsRaw = contacts.map { $0.raw }
+            try Data(Exporters.vCards(contactsRaw).utf8).write(to: out.appendingPathComponent("contacts.vcf"))
+            try Data(Exporters.contactsCSV(contactsRaw).utf8).write(to: out.appendingPathComponent("contacts.csv"))
+            try Data(Exporters.iCalendar(appointments.map { $0.raw }).utf8).write(to: out.appendingPathComponent("calendar.ics"))
+            var md = "# To Do List\n\n"
+            for t in todos.sorted(by: { ($0.date ?? .distantPast) < ($1.date ?? .distantPast) }) {
+                md += "- [\(t.done ? "x" : " ")] \(t.text)\(t.priority > 0 ? " (priority \(t.priority))" : "")\n"
+            }
+            try Data(md.utf8).write(to: out.appendingPathComponent("todo.md"))
+            try Data(Exporters.notesMarkdown(notes.map { $0.raw }).utf8).write(to: out.appendingPathComponent("notes.md"))
+            var cl = "# Checklists\n\n"
+            for n in notes where n.hasChecklist {
+                cl += "## \(n.displayTitle)\n\n"
+                for l in n.lines { cl += String(repeating: "  ", count: l.level) + "- " + (l.done.map { $0 ? "[x] " : "[ ] " } ?? "") + l.text + "\n" }
+                cl += "\n"
+            }
+            try Data(cl.utf8).write(to: out.appendingPathComponent("checklists.md"))
+            NSWorkspace.shared.activateFileViewerSelecting([out])
+        } catch { errorMessage = error.localizedDescription }
+    }
+    func exportNotes() { save(data: Data(Exporters.notesMarkdown(notes.map { $0.raw }).utf8), name: "notes.md") }
+    func exportLog() {
+        let text = log.map { String(format: "%8.3f %-4@ %@ %@", $0.time, $0.kind.rawValue, $0.hex, $0.note) }.joined(separator: "\n")
+        save(data: Data(text.utf8), name: "newton-session.log")
+    }
+
+    private func save(data: Data, name: String) {
+        let panel = NSSavePanel()
+        panel.nameFieldStringValue = name
+        if panel.runModal() == .OK, let url = panel.url {
+            do { try data.write(to: url) } catch { errorMessage = error.localizedDescription }
+        }
+    }
+}
