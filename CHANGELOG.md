@@ -2,6 +2,7 @@
 
 ## 2026-12-07
 
+- The app keeps the data of the last read (`NewtonBridge/Current/`) and shows it at start; written edits update it. Backups are not rewritten.
 - **Edit and write back** (`rete`, compare, `cent`, `rete` check) for contacts, calendar events, to-dos and unstyled typed notes in the internal store; refused if the Newton's copy differs or cannot be re-encoded faithfully. The NSOF encoder now keeps array classes and small rects.
 - **Import .ics…** (Calendar) and **New to-do…** (Tasks). None of this has run on hardware yet.
 - **Import vCard…** on the Contacts screen (writes): adds one chosen contact to the internal Names soup. The NSOF encoder now keeps a binary object's class (needed for phone types). Verified on hardware: the owner saw the contact on the Newton.

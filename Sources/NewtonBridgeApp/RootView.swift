@@ -31,6 +31,7 @@ struct RootView: View {
         }
         .onAppear {
             let a = CommandLine.arguments
+            if !a.contains(where: { $0.hasPrefix("--auto") || $0 == "--load-backup" }) && model.contacts.isEmpty && !model.state.isBusy { model.loadSaved() }
             if a.contains("--auto-read") { model.connectAndRead() }
             if a.contains("--auto-full-backup") { model.connectAndRead(fullBackup: true) }
             if a.contains("--auto-quick-read") { model.connectAndRead(quick: true) }

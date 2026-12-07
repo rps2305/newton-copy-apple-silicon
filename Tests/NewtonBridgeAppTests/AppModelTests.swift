@@ -106,6 +106,19 @@ final class AppModelTests: XCTestCase {
         }
     }
 
+    func testKeptDataReturnsAtTheNextStartAndPartialReadsKeepTheRest() {
+        let current = tmp.appendingPathComponent("Current")
+        let first = AppModel(); first.currentFolder = current
+        first.freshEntries = ["Names": [NSOFEncoder.encode(person("Ann", uid: 1, mod: 1))], "Notes": [Data([2, 10])]]
+        first.keep(soups: ["Names", "Notes"])
+        first.freshEntries = ["Names": [NSOFEncoder.encode(person("Bea", uid: 2, mod: 2))]]
+        first.keep(soups: ["Names"])
+        let next = AppModel(); next.currentFolder = current; next.loadSaved()
+        XCTAssertEqual(next.contacts.map(\.displayName), ["Bea X"])
+        XCTAssertTrue(FileManager.default.fileExists(atPath: current.appendingPathComponent("Notes/entry-0001.nsof").path))
+        XCTAssertFalse(next.loadedFromBackup)
+    }
+
     func testListIdsStayUniqueWhenUniqueIDRepeatsAcrossEntries() {
         write(person("A", uid: 7, mod: 1), soup: "Names", n: 1)
         write(person("B", uid: 7, mod: 2), soup: "Names", n: 2)   // same _uniqueID as in another store

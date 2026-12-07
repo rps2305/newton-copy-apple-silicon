@@ -39,6 +39,11 @@ final class AppModel: ObservableObject {
     /// Also save every other soup (Calls, Cities, Prefs, …) as raw NSOF in the backup. Read-only; not decoded.
     @AppStorage("saveOtherSoups") var saveOtherSoups = false
     @Published var savedCounts: [String: Int] = [:]
+    /// The data last read from the Newton, shown again at the next start. Separate from the backups, which are never rewritten.
+    var currentFolder = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("NewtonBridge/Current")
+    static let keptSoups = ["Names", "Calendar", "To Do List", "Notes", "NewtWorks"]
+    var freshEntries: [String: [Data]] = [:]
+    private var requestedSoups: [String] = []
     @Published var backupReport: BackupReport?
     private var fullBackup = false
     var resuming = false
@@ -133,6 +138,8 @@ final class AppModel: ObservableObject {
     private func start(folder: URL, soups soupsToRead: [String], quick: Bool, includeCard: Bool, resume: BackupReport? = nil, expectedSerial: String? = nil) {
         runFolder = folder; lastBackupFolder = folder
         let runner = SessionRunner()
+        freshEntries = [:]
+        requestedSoups = fullBackup ? Self.keptSoups : soupsToRead
         self.runner = runner
         let cb = SessionRunner.Callbacks(
             status: { [weak self] s, d in DispatchQueue.main.async { self?.state = s; self?.statusDetail = d; if s == .reading, self?.readStart == nil { self?.readStart = Date() } } },
@@ -213,6 +220,7 @@ final class AppModel: ObservableObject {
         guard let serials = serialsAllowedToWrite() else { return }
         write(.change(changer), allowed: serials, success: "The change was written and read back from the Newton.") { [weak self] in
             self?.replace(e.original, with: changer.written, soup: e.soup)
+            self?.updateKept(e.original, with: changer.written, soup: e.soup)
         }
     }
 
@@ -305,6 +313,46 @@ final class AppModel: ObservableObject {
         }
     }
 
+    /// Replaces the kept copy of the soups that were just read; soups that were not read stay as they were.
+    func keep(soups: Set<String>) {
+        let fm = FileManager.default
+        do {
+            for soup in soups where Self.keptSoups.contains(soup) {
+                let dir = currentFolder.appendingPathComponent(soup)
+                if fm.fileExists(atPath: dir.path) { try fm.removeItem(at: dir) }
+                try fm.createDirectory(at: dir, withIntermediateDirectories: true)
+                for (i, raw) in (freshEntries[soup] ?? []).enumerated() { try raw.write(to: dir.appendingPathComponent(String(format: "entry-%04d.nsof", i + 1))) }
+            }
+        } catch { errorMessage = "The data could not be kept for next time: \(error.localizedDescription)" }
+        freshEntries = [:]
+    }
+
+    /// After an edit was written to the Newton, the kept copy follows.
+    func updateKept(_ old: NSOFValue, with new: NSOFValue, soup: String) {
+        let dir = currentFolder.appendingPathComponent(soup)
+        for f in (try? FileManager.default.contentsOfDirectory(atPath: dir.path)) ?? [] {
+            let url = dir.appendingPathComponent(f)
+            guard let raw = FileManager.default.contents(atPath: url.path), (try? NSOFDecoder.decode(raw)) == old else { continue }
+            do { try NSOFEncoder.encode(new).write(to: url) } catch { errorMessage = error.localizedDescription }
+            return
+        }
+    }
+
+    /// At start: the kept data, or, the first time, the newest backup on disk.
+    func loadSaved() {
+        let fm = FileManager.default
+        if fm.fileExists(atPath: currentFolder.path) {
+            loadBackup(currentFolder)
+            loadedFromBackup = false; lastBackupFolder = nil; owner = nil
+            statusDetail = "Showing the data of the last read" + (lastReadDate.map { " (\($0.formatted(date: .abbreviated, time: .shortened)))" } ?? "") + "."
+            return
+        }
+        let backups = currentFolder.deletingLastPathComponent().appendingPathComponent("Backups")
+        let newest = ((try? fm.contentsOfDirectory(atPath: backups.path)) ?? []).sorted(by: >)
+            .first { fm.fileExists(atPath: backups.appendingPathComponent($0 + "/Names").path) }
+        if let newest { loadBackup(backups.appendingPathComponent(newest)) }
+    }
+
     /// Loads a previous read (folder of <soup>/entry-NNNN.nsof) from disk; no Newton needed, nothing is written.
     func loadBackup(_ folder: URL, source: BackupSource = .internalStore) {
         resetResults(); runFolder = nil; loadedFromBackup = true
@@ -380,6 +428,7 @@ final class AppModel: ObservableObject {
 
     func addEntry(store: String = "Internal", soup: String, value: NSOFValue, raw: Data) {
         // Preserve the original bytes first.
+        if runFolder != nil, Self.keptSoups.contains(soup) { freshEntries[soup, default: []].append(raw) }
         if let folder = runFolder {
             // Each store is kept apart: Internal at the top (where "Load backup…" looks), others in their own folder.
             func safe(_ s: String) -> String { s.replacingOccurrences(of: "/", with: "_") }
@@ -430,6 +479,7 @@ final class AppModel: ObservableObject {
             state = .done; lastReadDate = Date()
             statusDetail = fullBackup && backupReport?.isComplete != true ? "Backup finished but is incomplete: see the list below." : "Read complete"
             lastReadSeconds = readStart.map { Date().timeIntervalSince($0) }
+            if resuming { freshEntries = [:] } else { keep(soups: Set(requestedSoups).union(freshEntries.keys)) }
             // Automatic clock check on every read: re-evaluate against the Mac clock at the end of the sync.
             for (soup, c) in latestCreated.sorted(by: { $0.key < $1.key }) {
                 let days = c.ageSeconds / 86_400
