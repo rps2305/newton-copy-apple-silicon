@@ -55,7 +55,8 @@ final class AppModelTests: XCTestCase {
 
     func testInstallNeedsARecentCompleteBackupWithKnownSerial() throws {
         let dir = tmp.appendingPathComponent("2026-12-07_10-00-00");
-        let start = try XCTUnwrap(Calendar.current.date(from: DateComponents(year: 2026, month: 12, day: 7, hour: 10))) try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let start = try XCTUnwrap(Calendar.current.date(from: DateComponents(year: 2026, month: 12, day: 7, hour: 10)))
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         let hex = "164e402d010000001000300000020002000080000" + "00e4000000001e000000140000000010000000101a6ab8d000000640000006400000004000000030000000001a6ab8d0000000b"
         try JSONSerialization.data(withJSONObject: ["infoHex": hex]).write(to: dir.appendingPathComponent("device-info.json"))
         var r = BackupReport(); r.plan(["Internal": ["Names"]], cardsIncluded: false)
