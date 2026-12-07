@@ -64,6 +64,30 @@ final class AppModel: ObservableObject {
     @Published var hardware: DeviceHardware?
     /// True while the lists come from a backup folder on disk instead of a live read.
     @Published var loadedFromBackup = false
+    /// The stores found in a loaded full backup; the lists show one of them at a time.
+    @Published var backupSources: [BackupSource] = []
+    @Published var backupSource = BackupSource.internalStore
+
+    struct BackupSource: Hashable, Identifiable {
+        /// Folder inside the backup ("" is the top, holding the internal store).
+        let folder: String
+        /// `BACKUP_…` soups: copies found on a card, kept apart from its current data.
+        let copies: Bool
+        var id: String { folder + (copies ? "|copies" : "") }
+        var title: String { (folder.isEmpty ? "Internal" : String(folder.dropFirst("store-".count))) + (copies ? " (BACKUP_ copies)" : "") }
+        static let internalStore = BackupSource(folder: "", copies: false)
+    }
+
+    static func sources(in backup: URL) -> [BackupSource] {
+        let fm = FileManager.default
+        var out = [BackupSource.internalStore]
+        for f in ((try? fm.contentsOfDirectory(atPath: backup.path)) ?? []).filter({ $0.hasPrefix("store-") }).sorted() {
+            let soups = (try? fm.contentsOfDirectory(atPath: backup.appendingPathComponent(f).path)) ?? []
+            if soups.contains(where: { !$0.hasPrefix("BACKUP_") && !$0.hasPrefix(".") }) { out.append(BackupSource(folder: f, copies: false)) }
+            if soups.contains(where: { $0.hasPrefix("BACKUP_") }) { out.append(BackupSource(folder: f, copies: true)) }
+        }
+        return out
+    }
     @Published var latestCreated: [String: ClockCheck] = [:]
     var latestCreatedID: [String: Int] = [:]
     private var readStart: Date?
@@ -127,11 +151,14 @@ final class AppModel: ObservableObject {
     }
 
     /// Loads a previous read (folder of <soup>/entry-NNNN.nsof) from disk; no Newton needed, nothing is written.
-    func loadBackup(_ folder: URL) {
+    func loadBackup(_ folder: URL, source: BackupSource = .internalStore) {
         resetResults(); runFolder = nil; loadedFromBackup = true
+        backupSources = Self.sources(in: folder); backupSource = source
+        let base = source.folder.isEmpty ? folder : folder.appendingPathComponent(source.folder)
+        let prefix = source.copies ? "BACKUP_" : ""
         let fm = FileManager.default
         for soup in ["Names", "Calendar", "To Do List", "Notes"] {
-            let dir = folder.appendingPathComponent(soup)
+            let dir = base.appendingPathComponent(prefix + soup)
             let files = ((try? fm.contentsOfDirectory(atPath: dir.path)) ?? []).filter { $0.hasSuffix(".nsof") }.sorted()
             for f in files {
                 guard let raw = fm.contents(atPath: dir.appendingPathComponent(f).path) else { continue }
@@ -140,7 +167,7 @@ final class AppModel: ObservableObject {
         }
         backupReport = fm.contents(atPath: folder.appendingPathComponent("backup-report.json").path)
             .flatMap { try? JSONDecoder().decode(BackupReport.self, from: $0) }
-        installedPackages = Self.readPackages(in: folder.appendingPathComponent("Packages"))
+        installedPackages = Self.readPackages(in: base.appendingPathComponent(prefix + "Packages"))
         if let d = fm.contents(atPath: folder.appendingPathComponent("device-info.json").path),
            let j = try? JSONSerialization.jsonObject(with: d) as? [String: Any], let hex = j["infoHex"] as? String {
             let bytes = stride(from: 0, to: hex.count - 1, by: 2).compactMap { i -> UInt8? in
@@ -148,7 +175,7 @@ final class AppModel: ObservableObject {
             hardware = DeviceHardware(info: Data(bytes))
         }
         lastBackupFolder = folder; lastReadDate = (try? fm.attributesOfItem(atPath: folder.path)[.modificationDate]) as? Date
-        owner = owner ?? "backup"; statusDetail = "Loaded backup from disk (not from a Newton)."
+        owner = owner ?? "backup"; statusDetail = "Loaded \(source.title) from a backup on disk (not from a Newton)."
     }
 
     func chooseBackup() {
@@ -160,6 +187,7 @@ final class AppModel: ObservableObject {
     private func resetResults() {
         stores = []; soups = [:]; contacts = []; appointments = []; todos = []; notes = []; log = []; undecodableEntries = 0
         entryCounters = [:]; savedCounts = [:]; installedPackages = []; hardware = nil; clockCheck = nil; latestCreated = [:]; latestCreatedID = [:]
+        backupSources = []; backupSource = .internalStore
         backupReport = nil; fullBackup = false; resuming = false; writeFailures = []
     }
 

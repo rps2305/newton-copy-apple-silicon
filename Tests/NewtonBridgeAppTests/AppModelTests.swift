@@ -40,6 +40,19 @@ final class AppModelTests: XCTestCase {
         XCTAssertNil(m.lastReadSeconds)
     }
 
+    func testCardAndItsBackupCopiesAreShownSeparately() {
+        write(person("Inside", uid: 1, mod: 1), soup: "Names", n: 1)
+        write(person("Card", uid: 1, mod: 1), soup: "store-20Mb Card/Names", n: 1)
+        write(person("Copy", uid: 1, mod: 1), soup: "store-20Mb Card/BACKUP_Names", n: 1)
+        let m = AppModel(); m.loadBackup(tmp)
+        XCTAssertEqual(m.backupSources.map(\.title), ["Internal", "20Mb Card", "20Mb Card (BACKUP_ copies)"])
+        XCTAssertEqual(m.contacts.map(\.displayName), ["Inside X"])
+        m.loadBackup(tmp, source: m.backupSources[1])
+        XCTAssertEqual(m.contacts.map(\.displayName), ["Card X"])
+        m.loadBackup(tmp, source: m.backupSources[2])
+        XCTAssertEqual(m.contacts.map(\.displayName), ["Copy X"])
+    }
+
     func testListIdsStayUniqueWhenUniqueIDRepeatsAcrossEntries() {
         write(person("A", uid: 7, mod: 1), soup: "Names", n: 1)
         write(person("B", uid: 7, mod: 2), soup: "Names", n: 2)   // same _uniqueID as in another store

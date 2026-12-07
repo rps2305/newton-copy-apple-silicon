@@ -2,6 +2,7 @@
 
 ## 2026-12-07
 
+- **Card data in loaded backups**: a picker on the Dashboard shows the internal store, a card, or the card's `BACKUP_` copies.
 - **Full backup** (Dashboard button, read-only): reads every soup of every store, keeps non-internal stores in `store-<name>/`, carries on after a failed soup, and writes `backup-report.json` (saved, failed, not read, skipped stores). The stall limit now also resets while a large entry is still arriving. "Load backup…" shows the report but only lists the internal store. First hardware run (MessagePad, 20 MB card): all 30 internal soups and 18 card soups saved, then the Newton closed the link (MNP reason 130) after about 8.5 minutes and showed a not-enough-memory connection error; 32 card soups not saved. The report listed them correctly.
 - **Continue backup**: reads only the missing soups into the same folder (same Newton only, checked by serial number); `BACKUP_…` soups are read last; an interrupted attempt is moved to `interrupted/`. Not verified on hardware.
 - **Complete full backup verified** on the MessagePad with its 20 MB card: 80 soups, 522 entries, report matches the files on disk.

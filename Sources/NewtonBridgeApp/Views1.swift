@@ -33,6 +33,12 @@ struct DashboardView: View {
                         }
                     }.padding(6)
                 }
+                if model.loadedFromBackup && model.backupSources.count > 1 && !model.state.isBusy {
+                    Picker("Show from backup", selection: Binding(get: { model.backupSource }, set: { s in
+                        if let f = model.lastBackupFolder { model.loadBackup(f, source: s) } })) {
+                        ForEach(model.backupSources) { Text($0.title).tag($0) }
+                    }.fixedSize()
+                }
                 if let r = model.backupReport { BackupReportBox(report: r) }
                 LazyVGrid(columns: [GridItem(.adaptive(minimum: 150), spacing: 14, alignment: .top)], alignment: .leading, spacing: 14) {
                     Stat(title: "Contacts", value: model.contacts.count, symbol: "person.2")
