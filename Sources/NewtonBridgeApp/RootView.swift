@@ -23,6 +23,7 @@ struct RootView: View {
             case .calendar: CalendarView()
             case .tasks: TasksView()
             case .notes: NotesView()
+            case .documents: DocumentsView()
             case .checklists: ChecklistsView()
             case .diagnostics: DiagnosticsView()
             case .settings: SettingsView()

@@ -277,3 +277,36 @@ struct ChecklistsView: View {
         .navigationTitle("Checklists")
     }
 }
+
+struct DocumentsView: View {
+    @EnvironmentObject var model: AppModel
+    var body: some View {
+        if model.documents.isEmpty {
+            EmptyHint(symbol: "doc.text", text: "No NewtWorks documents. Load a full backup, or turn on ‘Also save all other soups’ and read from the Newton.")
+        } else {
+            List(model.documents, id: \.id) { d in
+                VStack(alignment: .leading, spacing: 6) {
+                    HStack {
+                        Text(d.title).font(.headline)
+                        Spacer()
+                        if d.kind == .database { Button("Export CSV…") { model.exportDatabase(d) } }
+                    }
+                    Text(d.kind.rawValue + (d.modified.map { " · " + $0.formatted(newtonStyle(.abbreviated, .shortened)) } ?? ""))
+                        .font(.caption).foregroundStyle(.secondary)
+                    if d.kind == .database {
+                        ScrollView(.horizontal) {
+                            Grid(alignment: .leading, horizontalSpacing: 16, verticalSpacing: 4) {
+                                GridRow { ForEach(d.columns.indices, id: \.self) { Text(d.columns[$0]).bold() } }
+                                ForEach(d.rows.indices, id: \.self) { r in
+                                    GridRow { ForEach(d.rows[r].indices, id: \.self) { Text(d.rows[r][$0]) } }
+                                }
+                            }.font(.callout)
+                        }
+                    } else {
+                        Text("Contents are not decoded; the original is kept in the backup.").font(.caption).foregroundStyle(.secondary)
+                    }
+                }.padding(.vertical, 6)
+            }.navigationTitle("Documents")
+        }
+    }
+}

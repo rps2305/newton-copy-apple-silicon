@@ -19,7 +19,8 @@ the automated tests use frames captured from a real Newton and a scripted Newton
 | Checklists (outline lines with check boxes) | works (own screen + Markdown export) |
 | Note shapes (`poly`: ellipses etc.) | drawn in the app |
 | Note handwriting (`ink`) | **not decoded** – kept in the backup, shown as a marker (see ROADMAP) |
-| NewtWorks documents / large binaries (type 12, compressed) | **not decoded** – raw bytes kept (structure parsed; installed-package names shown in Storage) |
+| NewtWorks databases → table, CSV | works from a backup; checked against nearly empty databases only |
+| NewtWorks paper text, spreadsheet cells, drawings / large binaries (type 12, compressed) | **not decoded** – listed by title, raw bytes kept (installed-package names shown in Storage) |
 | PC card slot | optional (Settings), off by default – see Troubleshooting |
 | Clock check (latest created item vs Mac clock, automatic per read, optional year offset) | works, indirect; needs a freshly made item |
 | Other soups (Calls, Cities, Prefs, …) | optional raw save in Settings, not decoded |
@@ -46,7 +47,7 @@ decoder is incomplete.
 - `Sources/KeyspanTransport` – libusb user-space driver for the Keyspan USA-28X (macOS has no driver for it).
 - `Sources/newtonbridge` – command-line tool.
 - `Sources/NewtonBridgeApp` – SwiftUI app.
-- `Tests/NewtonCoreTests`, `Tests/NewtonBridgeAppTests` – 33 core + 13 app-layer tests.
+- `Tests/NewtonCoreTests`, `Tests/NewtonBridgeAppTests` – 35 core + 13 app-layer tests.
 - `tools/` – the C proof-of-concept programs used for first bring-up.
 - `docs/` – [INSTALL](docs/INSTALL.md), [ARCHITECTURE](docs/ARCHITECTURE.md), [PROTOCOL](docs/PROTOCOL.md), [HARDWARE-REPORT](docs/HARDWARE-REPORT.md).
 

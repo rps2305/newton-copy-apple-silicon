@@ -40,7 +40,7 @@ struct LogEntry: Identifiable {
 
 enum NavItem: String, CaseIterable, Identifiable {
     case dashboard = "Dashboard", connection = "Connection", device = "Device Information", storage = "Storage"
-    case contacts = "Contacts", calendar = "Calendar", tasks = "Tasks", notes = "Notes", checklists = "Checklists", diagnostics = "Diagnostics", settings = "Settings"
+    case contacts = "Contacts", calendar = "Calendar", tasks = "Tasks", notes = "Notes", documents = "Documents", checklists = "Checklists", diagnostics = "Diagnostics", settings = "Settings"
     var id: String { rawValue }
     var symbol: String {
         switch self {
@@ -52,6 +52,7 @@ enum NavItem: String, CaseIterable, Identifiable {
         case .calendar: return "calendar"
         case .tasks: return "checklist"
         case .notes: return "note.text"
+        case .documents: return "doc.text"
         case .checklists: return "checklist.checked"
         case .diagnostics: return "waveform.path.ecg"
         case .settings: return "gearshape"

@@ -15,6 +15,7 @@ final class AppModel: ObservableObject {
     @Published var appointments: [CalendarItem] = []
     @Published var todos: [TodoItem] = []
     @Published var notes: [NewtonNote] = []
+    @Published var documents: [NewtWorksDocument] = []
     @Published var log: [LogEntry] = []
     @Published var undecodableEntries = 0
     @Published var lastReadDate: Date?
@@ -157,7 +158,7 @@ final class AppModel: ObservableObject {
         let base = source.folder.isEmpty ? folder : folder.appendingPathComponent(source.folder)
         let prefix = source.copies ? "BACKUP_" : ""
         let fm = FileManager.default
-        for soup in ["Names", "Calendar", "To Do List", "Notes"] {
+        for soup in ["Names", "Calendar", "To Do List", "Notes", "NewtWorks"] {
             let dir = base.appendingPathComponent(prefix + soup)
             let files = ((try? fm.contentsOfDirectory(atPath: dir.path)) ?? []).filter { $0.hasSuffix(".nsof") }.sorted()
             for f in files {
@@ -185,7 +186,7 @@ final class AppModel: ObservableObject {
     }
 
     private func resetResults() {
-        stores = []; soups = [:]; contacts = []; appointments = []; todos = []; notes = []; log = []; undecodableEntries = 0
+        stores = []; soups = [:]; contacts = []; appointments = []; todos = []; notes = []; documents = []; log = []; undecodableEntries = 0
         entryCounters = [:]; savedCounts = [:]; installedPackages = []; hardware = nil; clockCheck = nil; latestCreated = [:]; latestCreatedID = [:]
         backupSources = []; backupSource = .internalStore
         backupReport = nil; fullBackup = false; resuming = false; writeFailures = []
@@ -241,6 +242,7 @@ final class AppModel: ObservableObject {
         case "Calendar": if var c = CalendarItem(value) { c.id = appointments.count; appointments.append(c) }
         case "To Do List": todos.append(contentsOf: TodoItem.items(from: value).map { var t = $0; t.id = "\(todos.count)-\(t.id)"; return t })
         case "Notes": if var n = NewtonNote(value) { n.id = notes.count; notes.append(n) }
+        case "NewtWorks": if var d = NewtWorksDocument(value) { d.id = documents.count; documents.append(d) }
         default: break   // soups the app does not decode are only kept as raw bytes
         }
         if case .null = value, soup != "Notes" { undecodableEntries += 1 }
@@ -325,6 +327,9 @@ final class AppModel: ObservableObject {
             try Data(cl.utf8).write(to: out.appendingPathComponent("checklists.md"))
             NSWorkspace.shared.activateFileViewerSelecting([out])
         } catch { errorMessage = error.localizedDescription }
+    }
+    func exportDatabase(_ d: NewtWorksDocument) {
+        save(data: Data(d.csv.utf8), name: d.title.replacingOccurrences(of: "/", with: "_") + ".csv")
     }
     func exportNotes() { save(data: Data(Exporters.notesMarkdown(notes.map { $0.raw }).utf8), name: "notes.md") }
     func exportLog() {
