@@ -47,7 +47,7 @@ decoder is incomplete.
 - `Sources/KeyspanTransport` – libusb user-space driver for the Keyspan USA-28X (macOS has no driver for it).
 - `Sources/newtonbridge` – command-line tool.
 - `Sources/NewtonBridgeApp` – SwiftUI app.
-- `Tests/NewtonCoreTests`, `Tests/NewtonBridgeAppTests` – 35 core + 15 app-layer tests.
+- `Tests/NewtonCoreTests`, `Tests/NewtonBridgeAppTests` – 35 core + 16 app-layer tests.
 - `tools/` – the C proof-of-concept programs used for first bring-up.
 - `docs/` – [INSTALL](docs/INSTALL.md), [ARCHITECTURE](docs/ARCHITECTURE.md), [PROTOCOL](docs/PROTOCOL.md), [HARDWARE-REPORT](docs/HARDWARE-REPORT.md).
 

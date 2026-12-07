@@ -54,16 +54,20 @@ final class AppModelTests: XCTestCase {
     }
 
     func testInstallNeedsARecentCompleteBackupWithKnownSerial() throws {
-        let dir = tmp.appendingPathComponent("b1"); try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let dir = tmp.appendingPathComponent("2026-12-07_10-00-00");
+        let start = try XCTUnwrap(Calendar.current.date(from: DateComponents(year: 2026, month: 12, day: 7, hour: 10))) try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         let hex = "164e402d010000001000300000020002000080000" + "00e4000000001e000000140000000010000000101a6ab8d000000640000006400000004000000030000000001a6ab8d0000000b"
         try JSONSerialization.data(withJSONObject: ["infoHex": hex]).write(to: dir.appendingPathComponent("device-info.json"))
         var r = BackupReport(); r.plan(["Internal": ["Names"]], cardsIncluded: false)
         func save() throws { try JSONEncoder().encode(r).write(to: dir.appendingPathComponent("backup-report.json")) }
         try save()
-        XCTAssertTrue(AppModel.backedUpSerials(in: tmp).isEmpty, "incomplete")
+        XCTAssertTrue(AppModel.backedUpSerials(in: tmp, now: start).isEmpty, "incomplete")
         r.start(store: "Internal", soup: "Names"); r.finishCurrent(); try save()
-        XCTAssertEqual(AppModel.backedUpSerials(in: tmp).count, 1)
-        XCTAssertTrue(AppModel.backedUpSerials(in: tmp, now: Date().addingTimeInterval(8 * 86_400)).isEmpty, "too old")
+        XCTAssertEqual(AppModel.backedUpSerials(in: tmp, now: start).count, 1)
+        XCTAssertTrue(AppModel.backedUpSerials(in: tmp, now: start.addingTimeInterval(8 * 86_400)).isEmpty, "too old, although the report was just written")
+        r = BackupReport(); r.plan(["Internal": ["Names"], "Card": []], cardsIncluded: false)
+        r.start(store: "Internal", soup: "Names"); r.finishCurrent(); try save()
+        XCTAssertTrue(AppModel.backedUpSerials(in: tmp, now: start).isEmpty, "card skipped")
     }
 
     func testExportAllWritesOneFolderPerStore() throws {
@@ -76,6 +80,16 @@ final class AppModelTests: XCTestCase {
             XCTAssertTrue(try String(contentsOf: out.appendingPathComponent("\(folder)/contacts.vcf"), encoding: .utf8).contains(name))
         }
         XCTAssertEqual(m.contacts.map(\.displayName), ["Inside X"], "the screen is unchanged")
+    }
+
+    func testContinuedSoupThatIsNowEmptyKeepsNoOldFiles() {
+        write(person("Partial", uid: 1, mod: 1), soup: "OutBox", n: 1)
+        var r = BackupReport(); r.plan(["Internal": ["OutBox"]], cardsIncluded: false)
+        r.start(store: "Internal", soup: "OutBox"); r.finishCurrent()
+        let m = AppModel(); m.runFolder = tmp; m.resuming = true
+        m.setReport(r)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: tmp.appendingPathComponent("OutBox").path))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: tmp.appendingPathComponent("interrupted").path))
     }
 
     func testListIdsStayUniqueWhenUniqueIDRepeatsAcrossEntries() {

@@ -35,7 +35,7 @@ final class AppModel: ObservableObject {
     @Published var savedCounts: [String: Int] = [:]
     @Published var backupReport: BackupReport?
     private var fullBackup = false
-    private var resuming = false
+    var resuming = false
     private var writeFailures: [(store: String, soup: String)] = []
     /// Packages (apps, extensions, patches) found in a loaded backup's Packages folder.
     @Published var installedPackages: [InstalledPackage] = []
@@ -144,16 +144,18 @@ final class AppModel: ObservableObject {
     func cancel() { runner?.cancel(); installRunner?.cancel() }
     private var installRunner: InstallRunner?
 
-    /// Serial numbers of the Newtons that have a complete full backup no older than `days`.
+    /// Serial numbers of the Newtons that have a full backup of every store, started no more than `days` ago.
+    /// The age comes from the folder name (the start time), so continuing an old backup does not make it recent.
     static func backedUpSerials(in backups: URL, now: Date = Date(), days: Int = 7) -> Set<String> {
         let fm = FileManager.default
         var out = Set<String>()
+        let stamp = DateFormatter(); stamp.locale = Locale(identifier: "en_US_POSIX"); stamp.dateFormat = "yyyy-MM-dd_HH-mm-ss"
         for name in (try? fm.contentsOfDirectory(atPath: backups.path)) ?? [] {
             let dir = backups.appendingPathComponent(name)
             let report = dir.appendingPathComponent("backup-report.json")
             guard let data = fm.contents(atPath: report.path),
-                  let r = try? JSONDecoder().decode(BackupReport.self, from: data), r.isComplete,
-                  let date = (try? fm.attributesOfItem(atPath: report.path))?[.modificationDate] as? Date,
+                  let r = try? JSONDecoder().decode(BackupReport.self, from: data), r.isComplete, r.skippedStores.isEmpty,
+                  let date = stamp.date(from: name),
                   now.timeIntervalSince(date) < Double(days) * 86_400,
                   let hw = hardware(inBackup: dir) else { continue }
             out.insert(hw.serialHex)
@@ -178,7 +180,7 @@ final class AppModel: ObservableObject {
         if let why = PackageInstaller.validate(data) { errorMessage = "Not installed: \(why)."; return }
         let backups = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("NewtonBridge/Backups")
         let serials = Self.backedUpSerials(in: backups)
-        guard !serials.isEmpty else { errorMessage = "Make a full backup first: installing needs a complete one from the last 7 days."; return }
+        guard !serials.isEmpty else { errorMessage = "Make a full backup first: installing needs one from the last 7 days with nothing skipped (turn on the card slot in Settings if a card is inserted)."; return }
         let alert = NSAlert()
         alert.alertStyle = .warning
         alert.messageText = "Install \(url.lastPathComponent) on the Newton?"
@@ -249,11 +251,12 @@ final class AppModel: ObservableObject {
         backupReport = nil; fullBackup = false; resuming = false; writeFailures = []
     }
 
-    private func setReport(_ report: BackupReport) {
+    func setReport(_ report: BackupReport) {
         var r = report
         for f in writeFailures { r.writeFailed(store: f.store, soup: f.soup) }
         backupReport = r
         guard let folder = runFolder else { return }
+        if resuming { setAsideStaleFiles(of: r, in: folder) }
         do {
             let e = JSONEncoder(); e.outputFormatting = [.prettyPrinted, .sortedKeys]
             try e.encode(r).write(to: folder.appendingPathComponent("backup-report.json"))
@@ -263,6 +266,21 @@ final class AppModel: ObservableObject {
     private func appendLog(_ e: LogEntry) {
         log.append(e)
         if log.count > 6000 { log.removeFirst(1000) }
+    }
+
+    /// A soup that turned out empty when read again must not keep the files of the interrupted attempt.
+    private func setAsideStaleFiles(of report: BackupReport, in folder: URL) {
+        let fm = FileManager.default
+        func safe(_ s: String) -> String { s.replacingOccurrences(of: "/", with: "_") }
+        for s in report.soups where s.status == .saved && s.entries == 0 {
+            let dir = folder.appendingPathComponent(s.store == "Internal" ? safe(s.soup) : "store-\(safe(s.store))/\(safe(s.soup))")
+            guard fm.fileExists(atPath: dir.path) else { continue }
+            let aside = folder.appendingPathComponent("interrupted/\(UUID().uuidString.prefix(8))-\(safe(s.soup))")
+            do {
+                try fm.createDirectory(at: aside.deletingLastPathComponent(), withIntermediateDirectories: true)
+                try fm.moveItem(at: dir, to: aside)
+            } catch { errorMessage = "Old files of \(s.soup) could not be set aside: \(error.localizedDescription)" }
+        }
     }
 
     func addEntry(store: String = "Internal", soup: String, value: NSOFValue, raw: Data) {

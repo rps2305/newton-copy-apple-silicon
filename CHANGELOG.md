@@ -2,6 +2,7 @@
 
 ## 2026-12-07
 
+- Install check tightened: a backup's age counts from when it was started, and one with a skipped store does not qualify. Continue backup sets old partial files aside when a soup turns out empty.
 - Review fixes: install no longer waits forever if the Newton only sends keep-alives; Continue backup refuses a backup without a serial number; an incomplete full backup is no longer reported as "Read complete".
 - **Export all…** on a loaded backup with several stores writes one folder per store, and now includes NewtWorks databases as CSV.
 - **Install package…** in the app (writes to the Newton): checks the package header, requires a complete full backup of the connected Newton (matched by serial number) from the last 7 days, and asks to confirm. No removal. Verified on hardware: Blunt installed and found in the internal Packages soup, filed under Extensions.
