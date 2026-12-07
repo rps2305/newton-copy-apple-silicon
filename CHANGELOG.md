@@ -2,6 +2,7 @@
 
 ## 2026-12-07
 
+- **Export all…** on a loaded backup with several stores writes one folder per store, and now includes NewtWorks databases as CSV.
 - **Install package…** in the app (writes to the Newton): checks the package header, requires a complete full backup of the connected Newton (matched by serial number) from the last 7 days, and asks to confirm. No removal. Verified on hardware: Blunt installed and found in the internal Packages soup, filed under Extensions.
 - **Documents screen**: lists NewtWorks documents; databases are shown as a table and exported to CSV. Paper text, spreadsheet cells and drawings are not decoded.
 - Normal reads now save card entries in `store-<name>/`, like a full backup, instead of mixing them with the internal store. Older mixed folders are not changed.

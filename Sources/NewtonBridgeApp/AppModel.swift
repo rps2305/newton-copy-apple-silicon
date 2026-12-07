@@ -363,27 +363,47 @@ final class AppModel: ObservableObject {
         let stamp = ISO8601DateFormatter().string(from: Date()).replacingOccurrences(of: ":", with: "-")
         let out = dir.appendingPathComponent("NewtonBridge-export-\(stamp)")
         do {
-            try FileManager.default.createDirectory(at: out, withIntermediateDirectories: true)
-            let contactsRaw = contacts.map { $0.raw }
-            try Data(Exporters.vCards(contactsRaw).utf8).write(to: out.appendingPathComponent("contacts.vcf"))
-            try Data(Exporters.contactsCSV(contactsRaw).utf8).write(to: out.appendingPathComponent("contacts.csv"))
-            try Data(Exporters.iCalendar(appointments.map { $0.raw }).utf8).write(to: out.appendingPathComponent("calendar.ics"))
-            var md = "# To Do List\n\n"
-            for t in todos.sorted(by: { ($0.date ?? .distantPast) < ($1.date ?? .distantPast) }) {
-                md += "- [\(t.done ? "x" : " ")] \(t.text)\(t.priority > 0 ? " (priority \(t.priority))" : "")\n"
-            }
-            try Data(md.utf8).write(to: out.appendingPathComponent("todo.md"))
-            try Data(Exporters.notesMarkdown(notes.map { $0.raw }).utf8).write(to: out.appendingPathComponent("notes.md"))
-            var cl = "# Checklists\n\n"
-            for n in notes where n.hasChecklist {
-                cl += "## \(n.displayTitle)\n\n"
-                for l in n.lines { cl += String(repeating: "  ", count: l.level) + "- " + (l.done.map { $0 ? "[x] " : "[ ] " } ?? "") + l.text + "\n" }
-                cl += "\n"
-            }
-            try Data(cl.utf8).write(to: out.appendingPathComponent("checklists.md"))
+            try exportEverything(to: out)
             NSWorkspace.shared.activateFileViewerSelecting([out])
         } catch { errorMessage = error.localizedDescription }
     }
+
+    /// A loaded full backup with several stores gets one folder per store; otherwise the lists on screen are written.
+    func exportEverything(to out: URL) throws {
+        guard loadedFromBackup, backupSources.count > 1, let backup = lastBackupFolder else { try writeExports(to: out); return }
+        for source in backupSources {
+            let other = AppModel()          // leaves what is on screen as it is
+            other.loadBackup(backup, source: source)
+            try other.writeExports(to: out.appendingPathComponent(source.title.replacingOccurrences(of: "/", with: "_")))
+        }
+    }
+
+    private func writeExports(to out: URL) throws {
+        try FileManager.default.createDirectory(at: out, withIntermediateDirectories: true)
+        let contactsRaw = contacts.map { $0.raw }
+        try Data(Exporters.vCards(contactsRaw).utf8).write(to: out.appendingPathComponent("contacts.vcf"))
+        try Data(Exporters.contactsCSV(contactsRaw).utf8).write(to: out.appendingPathComponent("contacts.csv"))
+        try Data(Exporters.iCalendar(appointments.map { $0.raw }).utf8).write(to: out.appendingPathComponent("calendar.ics"))
+        var md = "# To Do List\n\n"
+        for t in todos.sorted(by: { ($0.date ?? .distantPast) < ($1.date ?? .distantPast) }) {
+            md += "- [\(t.done ? "x" : " ")] \(t.text)\(t.priority > 0 ? " (priority \(t.priority))" : "")\n"
+        }
+        try Data(md.utf8).write(to: out.appendingPathComponent("todo.md"))
+        try Data(Exporters.notesMarkdown(notes.map { $0.raw }).utf8).write(to: out.appendingPathComponent("notes.md"))
+        var cl = "# Checklists\n\n"
+        for n in notes where n.hasChecklist {
+            cl += "## \(n.displayTitle)\n\n"
+            for l in n.lines { cl += String(repeating: "  ", count: l.level) + "- " + (l.done.map { $0 ? "[x] " : "[ ] " } ?? "") + l.text + "\n" }
+            cl += "\n"
+        }
+        try Data(cl.utf8).write(to: out.appendingPathComponent("checklists.md"))
+        // Numbered, because database titles repeat ("Untitled Database").
+        for (i, d) in documents.filter({ $0.kind == .database }).enumerated() {
+            let name = "database-\(i + 1)-\(d.title.replacingOccurrences(of: "/", with: "_")).csv"
+            try Data(d.csv.utf8).write(to: out.appendingPathComponent(name))
+        }
+    }
+
     func exportDatabase(_ d: NewtWorksDocument) {
         save(data: Data(d.csv.utf8), name: d.title.replacingOccurrences(of: "/", with: "_") + ".csv")
     }

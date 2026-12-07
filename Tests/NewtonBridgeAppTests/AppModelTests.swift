@@ -66,6 +66,18 @@ final class AppModelTests: XCTestCase {
         XCTAssertTrue(AppModel.backedUpSerials(in: tmp, now: Date().addingTimeInterval(8 * 86_400)).isEmpty, "too old")
     }
 
+    func testExportAllWritesOneFolderPerStore() throws {
+        write(person("Inside", uid: 1, mod: 1), soup: "Names", n: 1)
+        write(person("Card", uid: 1, mod: 1), soup: "store-20Mb Card/Names", n: 1)
+        let m = AppModel(); m.loadBackup(tmp)
+        let out = tmp.appendingPathComponent("out")
+        try m.exportEverything(to: out)
+        for (folder, name) in [("Internal", "Inside"), ("20Mb Card", "Card")] {
+            XCTAssertTrue(try String(contentsOf: out.appendingPathComponent("\(folder)/contacts.vcf"), encoding: .utf8).contains(name))
+        }
+        XCTAssertEqual(m.contacts.map(\.displayName), ["Inside X"], "the screen is unchanged")
+    }
+
     func testListIdsStayUniqueWhenUniqueIDRepeatsAcrossEntries() {
         write(person("A", uid: 7, mod: 1), soup: "Names", n: 1)
         write(person("B", uid: 7, mod: 2), soup: "Names", n: 2)   // same _uniqueID as in another store

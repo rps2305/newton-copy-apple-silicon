@@ -30,7 +30,7 @@ struct DashboardView: View {
                                     .help("Writes a .pkg to the Newton, after a confirmation")
                                 Button("Load backup…") { model.chooseBackup() }
                                 Button("Export all…") { model.exportAll() }
-                                    .disabled(model.contacts.isEmpty && model.appointments.isEmpty && model.todos.isEmpty && model.notes.isEmpty)
+                                    .disabled(model.contacts.isEmpty && model.appointments.isEmpty && model.todos.isEmpty && model.notes.isEmpty && model.documents.isEmpty && model.backupSources.count < 2)
                             }
                         }
                     }.padding(6)
