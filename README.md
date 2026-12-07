@@ -29,7 +29,7 @@ the automated tests use frames captured from a real Newton and a scripted Newton
 | Package install (**writes**) | CLI `install` verified with a small package and system patch 712000; app button **Install package…** (needs a complete full backup from the last 7 days) verified on hardware (Blunt, confirmed by reading the Packages soup) |
 | **New note…** (**writes**): add a plain-text note | verified on hardware: the note is there on a later read (editing on the Newton and restart not yet confirmed) |
 | **Import vCard…** (**writes**, Contacts screen): add one contact | verified on hardware: the contact shows on the Newton (sorting, labels, editing and restart not yet confirmed) |
-| **Edit…** (**writes**): change contacts, events, to-dos, typed notes and write back | tested with a scripted Newton only, **not yet run on hardware**; internal store only |
+| **Edit…** (**writes**): change contacts, events, to-dos, typed notes and write back | verified on hardware (contact edit and new note sent together in one connection); calendar, to-do and note edits not yet; internal store only |
 | **Import .ics…**, **New to-do…** (**writes**) | **not yet run on hardware**; single timed events; to-dos only on a day without any |
 | Deleting entries, restore, set date/time | **not implemented** |
 

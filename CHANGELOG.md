@@ -2,7 +2,7 @@
 
 ## 2026-12-07
 
-- **Queue, then send**: edits and new notes, contacts, events and to-dos are saved and shown in the app at once (`pending.json`), then written together at one connection with **Send to Newton** in the sidebar. Unconfirmed items are not resent by themselves. Sending several in one session is not yet verified on hardware.
+- **Queue, then send**: edits and new notes, contacts, events and to-dos are saved and shown in the app at once (`pending.json`), then written together at one connection with **Send to Newton** in the sidebar. Unconfirmed items are not resent by themselves. Verified on hardware: an edited contact and a new note were written in one session.
 - The app keeps the data of the last read (`NewtonBridge/Current/`) and shows it at start; written edits update it. Backups are not rewritten. **Wipe app data…** (Settings) clears that copy only.
 - **Edit and write back** (`rete`, compare, `cent`, `rete` check) for contacts, calendar events, to-dos and unstyled typed notes in the internal store; refused if the Newton's copy differs or cannot be re-encoded faithfully. The NSOF encoder now keeps array classes and small rects.
 - **Import .ics…** (Calendar) and **New to-do…** (Tasks). None of this has run on hardware yet.
