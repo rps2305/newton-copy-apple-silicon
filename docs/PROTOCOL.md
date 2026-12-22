@@ -53,7 +53,8 @@ holding NUL-terminated UTF-16BE.
 ## Package install (write; CLI only)
 After the handshake and `dsnc`: `rins` (empty) -> `dres 0`; `lpkg` with the raw package bytes (padded to 4) -> `dres` (0 = installed); `opdn`.
 Verified on a MessagePad (type 0x10003000) with an 8,356-byte package: both replies 0. A 60,184-byte system patch (patch 712000) transferred
-completely (222 frames, no resend) but was answered `dres -10021`; nothing changed on the Newton. Cause unknown.
+completely (222 frames, no resend) but was answered `dres -10021` (`Communications problem (message timed out)`); nothing changed on the Newton.
+Cause and fix: the sender ignored the Newton's MNP credit dropping to 0 — see [PATCH-712000.md](PATCH-712000.md).
 MNP sender: window of 8 unacknowledged frames, cumulative acknowledgements, go-back-N resend after 3 s of silence (needed for large `lpkg`).
 A Newton left in an earlier Dock session only sends `helo` keep-alives with old sequence numbers and no new LR; close Dock and start Connect again before a write.
 

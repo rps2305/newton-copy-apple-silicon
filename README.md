@@ -147,6 +147,7 @@ Unit tests cover protocol framing, NSOF encoding/decoding, exporters, the local 
 - [Protocol](docs/PROTOCOL.md) – MNP, Dock and NSOF notes
 - [Hardware report](docs/HARDWARE-REPORT.md) – findings from real Newton hardware
 - [Notarization](docs/NOTARIZE.md) – signing and distribution notes
+- [Patch 712000 / Y2010](docs/PATCH-712000.md) – model support, `-10021` cause and verified install steps
 - [Changelog](CHANGELOG.md) – release history and hardware verification details
 - [Roadmap](ROADMAP.md) – planned work, including ink decoding
 - [Third-party material](THIRD-PARTY.md) – attributions and licensing constraints
