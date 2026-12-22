@@ -53,6 +53,7 @@ SIGN_IDENTITY="…" NOTARY_PROFILE=<profile> ./scripts/sign-notarize.sh         
 | Clock check says days or years off | The Newton clock is wrong or set to an old year. Newton OS 2.x without the Fix2010 patch cannot hold years after 2009 (2026 falls back to 1992/1993). Set date and time on the Newton, create a new item, read again, and use Settings › Clock check › "years behind" (for 1993: 33). The app never sets the clock. |
 | Link closed by the Newton after ~10 s, "serial port already in use" on the Newton | A previous Dock session is still open on the Newton. Close Dock, open Connect again, wait ~10 s, then start the read. |
 | `newtonbridge install` waits, then "link closed (reason 128)" | The Newton is still in an earlier Dock session (only `helo` keep-alives arrive). Close Dock and open Connect again, then rerun. Nothing was sent. |
+| Package install fails with `-10021` | Newton OS "Communications problem (message timed out)" — check MNP credit/flow control in the sender on large `lpkg` transfers; on an MP2000 also freeze applications and remove cards to free RAM. Details and captured packet logs: [PATCH-712000.md](PATCH-712000.md). |
 | Newton reboots or hangs | Not caused by the app's reads in testing, but if it happens, reconnect and read again; nothing is written to the Newton. |
 
 ## Uninstall
