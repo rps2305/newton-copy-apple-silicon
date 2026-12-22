@@ -1,11 +1,70 @@
-# NewtonBridge
+<p align="center">
+  <img src="assets/logo.png" width="180" alt="NewtonBridge logo">
+</p>
 
-Read your Apple Newton (MessagePad / eMate, Newton OS 2.x) from a modern Apple Silicon Mac, over a serial
-USB adapter. Read-only by design.
+<h1 align="center">NewtonBridge</h1>
+
+<p align="center">
+  Read your Apple Newton (MessagePad / eMate, Newton OS 2.x) from a modern Apple Silicon Mac over a serial USB adapter.
+  Backup-first, read-only by design, with optional queued writes.
+</p>
+
+<p align="center">
+  <a href="Package.swift"><img src="https://img.shields.io/badge/Swift-5.9-orange" alt="Swift 5.9"></a>
+  <img src="https://img.shields.io/badge/macOS-13%2B-blue" alt="macOS 13+">
+  <img src="https://img.shields.io/badge/Newton%20OS-2.x-purple" alt="Newton OS 2.x">
+  <img src="https://img.shields.io/badge/status-hardware%20verified-brightgreen" alt="Hardware verified">
+  <a href="THIRD-PARTY.md"><img src="https://img.shields.io/badge/licence-see%20THIRD--PARTY.md-lightgrey" alt="Licence details"></a>
+</p>
 
 **Status (2026-12-06):** working on real hardware (eMate 300, Newton OS 2.1, and a second Newton) through a
 Keyspan USA-28X, port 1, 38400 baud, 8N1. Nothing in this project reports simulated traffic as hardware traffic;
 the automated tests use frames captured from a real Newton and a scripted Newton, and say so.
+
+## Highlights
+
+- **Read-only first.** Every read and full backup leaves your Newton untouched; every entry is saved byte-for-byte as `.nsof` before decoding, so nothing is lost when a decoder is incomplete.
+- **Full backup with a report.** All soups of all stores, including card soups, plus `backup-report.json` listing saved, failed, not-read and skipped stores.
+- **Useful exports.** vCard 3.0, CSV, iCalendar, Markdown (to-dos, notes, checklists), JSON, and a NewtWorks database table/CSV.
+- **Local, queued writes.** New notes, contacts, events, to-dos and edits are saved locally and shown in the app immediately, then sent together in one connection. Internal store only; nothing is deleted.
+- **Two interfaces.** A SwiftUI app for everyday use and a `newtonbridge` CLI for scripting, diagnostics and offline log replay.
+- **No kernel driver.** The Keyspan USA-28X is driven from user space with libusb; no SIP or system-security changes.
+
+## Requirements
+
+- Apple Silicon Mac, macOS 13 or later, and Xcode command-line tools (Swift 5.9+).
+- Homebrew `libusb`: `brew install libusb`.
+- Keyspan USA-28X USB–serial adapter (tested on port 1) and a Newton serial cable (MiniDIN-8 to DB-9, RS-232).
+- The adapter firmware `usa28x.fw` (GPL, from linux-firmware). It is **not bundled** with this project.
+
+## Install
+
+```bash
+brew install libusb
+git clone <your fork or this repository>
+cd newton
+swift build
+swift test
+./scripts/make-app.sh        # builds dist/NewtonBridge.app (bundles libusb, ad-hoc signed)
+open dist/NewtonBridge.app
+```
+
+Copy `usa28x.fw` to `~/Library/Application Support/NewtonBridge/` (or keep it in `firmware/usa28x.fw` relative to the
+working directory). The app looks in Settings → Adapter firmware first.
+
+To build a DMG instead, run `./scripts/make-dmg.sh` (`dist/NewtonBridge.dmg`, unsigned, no firmware inside). See
+[docs/INSTALL.md](docs/INSTALL.md) for signing, notarization and full troubleshooting.
+
+## Using the app
+
+1. Plug in the adapter. macOS shows no serial port for it — that is expected; the app loads the firmware itself.
+2. On the Newton: **Extras › Dock › Serial › Connect** (not Auto, not Modem).
+3. Press **Read from Newton** (or **Quick read** / **Full backup** on the Dashboard). A read takes about 20–90 s.
+4. Find raw backups in `~/Library/Application Support/NewtonBridge/Backups/<timestamp>/<soup>/` and the last session log in `~/Library/Application Support/NewtonBridge/last-session.log`.
+
+**Testing without hardware:** `--load-backup <folder>` loads a previous read from disk,
+`--screen <Dashboard|Contacts|Calendar|Tasks|Notes|Checklists|…>` opens a screen, and `--auto-read` /
+`--auto-quick-read` start reading immediately.
 
 ## What it reads
 
@@ -37,13 +96,29 @@ Every entry is first saved byte-for-byte as `.nsof` under
 `~/Library/Application Support/NewtonBridge/Backups/<timestamp>/<soup>/entry-NNNN.nsof`, so nothing is lost when a
 decoder is incomplete.
 
-## Safety
+## Safety and writing to your Newton
 
-- Reading and backup are read-only. There are two writes: **New note…** (on the Notes screen; adds one note; needs a recent full backup of that Newton) and installing a package, with the app's **Install package…** (confirmation plus recent full backup of that Newton) or the CLI `install` command (`--yes-install --backup-done`).
-- Read-only: only `gsto`, `ssto`, `gets`, `ssou`, `snds` queries are used, plus the handshake and `opdn`/`disc`.
-  No add/delete/empty commands exist in the code (`DockExplorer`).
+- **Reading and backup are read-only.** The read-only explorer (`DockExplorer`) uses only `gsto`, `ssto`, `gets`, `ssou`, `snds` queries, plus the handshake and `opdn`/`disc`. No add/delete/empty commands exist there.
+- **Writes are deliberate and queued locally.** New notes, contacts, events, to-dos and edits are stored in the app (`pending.json`) and shown immediately, then sent together at one connection with **Send to Newton** in the sidebar. Unconfirmed items are not resent on their own. The Newton's data is kept on your Mac; written edits update that local copy, never the saved backups. See [CLAUDE.md](CLAUDE.md) for product conventions.
+- **Backup first.** Writes require a recent complete full backup of the connected Newton (matched by serial number, from the last 7 days) and explicit confirmation in the app; CLI `install` requires `--yes-install --backup-done`. Only the internal store is written; there is no deletion or restore.
+- **Hardware verification is explicit.** Actions are marked above as verified or not yet run on real hardware; see [CHANGELOG.md](CHANGELOG.md) for the exact test notes.
 - Packets are validated (CRC-16, framing, lengths); bad frames are dropped and logged.
 - No SIP or system-security changes. The adapter is driven in user space with libusb.
+
+## Command line
+
+```bash
+.build/debug/newtonbridge devices
+.build/debug/newtonbridge load-firmware firmware/usa28x.fw      # once per plug-in
+.build/debug/newtonbridge dock --log session.log
+.build/debug/newtonbridge soups
+.build/debug/newtonbridge dump Internal Names,Calendar --out export/
+.build/debug/newtonbridge clock                                  # read-only clock comparison
+.build/debug/newtonbridge convert <dir> vcard|ics|md|notes|csv|json [--out file]
+.build/debug/newtonbridge scan-baud [--seconds 12 --rates 38400]    # passive, sends nothing
+.build/debug/newtonbridge replay <session.log>                  # offline analysis of a captured log
+.build/debug/newtonbridge install <file.pkg> --yes-install --backup-done   # WRITES to the Newton
+```
 
 ## Layout
 
@@ -53,39 +128,33 @@ decoder is incomplete.
 - `Sources/NewtonBridgeApp` – SwiftUI app.
 - `Tests/NewtonCoreTests`, `Tests/NewtonBridgeAppTests` – 45 core + 20 app-layer tests.
 - `tools/` – the C proof-of-concept programs used for first bring-up.
-- `docs/` – [INSTALL](docs/INSTALL.md), [ARCHITECTURE](docs/ARCHITECTURE.md), [PROTOCOL](docs/PROTOCOL.md), [HARDWARE-REPORT](docs/HARDWARE-REPORT.md).
+- `scripts/` – app bundle, DMG and signing/notarization scripts.
+- `docs/` – guides and hardware notes (see below).
 
-## Quick start
+## Development and tests
 
 ```bash
-brew install libusb
 swift build
 swift test
-./scripts/make-app.sh        # builds dist/NewtonBridge.app (ad-hoc signed)
-open dist/NewtonBridge.app
 ```
 
-On the Newton: **Extras › Dock › Serial › Connect**, then press **Read from Newton** in the app.
-Details and troubleshooting: [docs/INSTALL.md](docs/INSTALL.md).
+Unit tests cover protocol framing, NSOF encoding/decoding, exporters, the local change queue and the app's model layer; they use frames captured from a real Newton and a scripted Newton rather than pretending to be hardware traffic. SwiftUI views are checked by screenshots. `newtonbridge replay <session.log>` analyses a captured session offline.
 
-### Command line
+## Documentation
 
-```bash
-.build/debug/newtonbridge devices
-.build/debug/newtonbridge load-firmware firmware/usa28x.fw      # once per plug-in
-.build/debug/newtonbridge dock --log session.log
-.build/debug/newtonbridge soups
-.build/debug/newtonbridge dump Internal Names,Calendar --out export/
-.build/debug/newtonbridge convert <dir> vcard|ics|md|notes|csv|json [--out file]
-.build/debug/newtonbridge scan-baud [--seconds 12 --rates 38400]    # passive, sends nothing
-.build/debug/newtonbridge replay <session.log>                  # offline analysis of a captured log
-```
+- [Install and troubleshooting](docs/INSTALL.md) – requirements, firmware, DMG, signing, common problems
+- [Architecture](docs/ARCHITECTURE.md) – how the pieces fit together
+- [Protocol](docs/PROTOCOL.md) – MNP, Dock and NSOF notes
+- [Hardware report](docs/HARDWARE-REPORT.md) – findings from real Newton hardware
+- [Notarization](docs/NOTARIZE.md) – signing and distribution notes
+- [Changelog](CHANGELOG.md) – release history and hardware verification details
+- [Roadmap](ROADMAP.md) – planned work, including ink decoding
+- [Third-party material](THIRD-PARTY.md) – attributions and licensing constraints
 
-### App options for testing without a Newton
+## Contributing
 
-`--load-backup <folder>` loads a previous read from disk, `--screen <Dashboard|Contacts|Calendar|Tasks|Notes|Checklists|…>`
-opens a screen, `--auto-read` / `--auto-quick-read` start reading immediately.
+Issues and pull requests are welcome. When reporting a hardware problem, include the Newton model and OS version, adapter/port/baud rate, and the session log (check it for personal data first). Please keep simulated and captured-hardware results clearly distinguished.
 
 ## Licences
 
-See [THIRD-PARTY.md](THIRD-PARTY.md). The adapter firmware is GPL and is **not** bundled.
+See [THIRD-PARTY.md](THIRD-PARTY.md). The adapter firmware is GPL and is **not** bundled. There is no top-level project licence file yet; check the third-party notes before redistributing.
